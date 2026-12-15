@@ -1,8 +1,10 @@
-export const PIN_SALT = 'formulaclt-2027-v1:';
+export const PASSWORD_SALT = 'formulaclt-2027-v1:';
 
-// SHA-256(PIN_SALT + initialRandomPin). O PIN em texto puro nunca e armazenado no codigo.
-export const INITIAL_ORGANIZER_PIN_HASH =
-  '0526c7f7990c5748420592bc60323c588f53ace645a353174e92ec4e8e22cb7b';
+export const INITIAL_MASTER_USERNAME = 'asaph';
+
+// SHA-256(PASSWORD_SALT + initialRandomPassword). A senha em texto puro nunca e gravada no codigo.
+export const INITIAL_MASTER_PASSWORD_HASH =
+  'd40f5cc6f945df48b5bbdcde5eb1f80bfd6a8df8cc6139ea0a9ddae65b7304d4';
 
 export async function sha256Hex(input: string | ArrayBuffer | Uint8Array): Promise<string> {
   let raw: Uint8Array;
@@ -22,12 +24,12 @@ export async function sha256Hex(input: string | ArrayBuffer | Uint8Array): Promi
     .join('');
 }
 
-export async function hashOrganizerPin(pin: string): Promise<string> {
-  return sha256Hex(`${PIN_SALT}${pin.trim()}`);
+export async function hashPassword(password: string): Promise<string> {
+  return sha256Hex(`${PASSWORD_SALT}${password.trim()}`);
 }
 
-export async function verifyOrganizerPin(pin: string, expectedHash: string): Promise<boolean> {
-  const actualHash = await hashOrganizerPin(pin);
+export async function verifyPassword(password: string, expectedHash: string): Promise<boolean> {
+  const actualHash = await hashPassword(password);
   return actualHash === expectedHash;
 }
 
@@ -39,8 +41,8 @@ export function generateId(prefix: string): string {
   return `${prefix}_${rand}`;
 }
 
-export function generateInviteToken(): string {
-  const bytes = new Uint8Array(12);
+export function generateSessionToken(): string {
+  const bytes = new Uint8Array(24);
   globalThis.crypto.getRandomValues(bytes);
   return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, '0'))

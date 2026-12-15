@@ -1,68 +1,98 @@
 import type {
   Championship,
+  DataBackendMode,
   Driver,
   DriverAlias,
-  GroupInvite,
-  GroupMember,
+  ManagerProfile,
+  ManagerSession,
   ParsedLapTimePdf,
   ResolvedImportRow,
-  Role,
   Session,
   SessionResult,
   Stage,
-  StageStatus,
 } from './types';
 
 export interface ImportSessionInput {
   stageId: string;
   parsed: ParsedLapTimePdf;
   resolvedRows: ResolvedImportRow[];
-  importedByMemberId: string | null;
+}
+
+export interface CreateChampionshipInput {
+  code: string;
+  name: string;
+  seasonYear: number;
+  totalStages: number;
+}
+
+export interface CreateManagerInput {
+  username: string;
+  password: string;
+  isMaster: boolean;
+  championshipIds: string[];
+}
+
+export interface UpdateManagerInput {
+  managerId: string;
+  active?: boolean;
+  newPassword?: string;
+  championshipIds?: string[];
 }
 
 export interface FormulaRepository {
-  getChampionship(): Promise<Championship>;
-  updateOrganizerPinHash(newPinHash: string): Promise<void>;
+  readonly backendMode: DataBackendMode;
 
-  listStages(): Promise<Stage[]>;
-  updateStageStatus(stageId: string, status: StageStatus, scheduledDate?: string | null): Promise<void>;
+  // Autenticacao de gerenciadores (usuario + senha, sem e-mail)
+  loginManager(username: string, password: string): Promise<ManagerSession>;
+  whoamiManager(token: string): Promise<ManagerProfile | null>;
+  logoutManager(token: string): Promise<void>;
 
-  listDrivers(includeInactive?: boolean): Promise<Driver[]>;
-  createDriver(officialName: string, accentColor: string): Promise<Driver>;
-  updateDriver(driverId: string, patch: { officialName?: string; accentColor?: string; active?: boolean }): Promise<void>;
+  // Admin Master
+  listManagers(token: string): Promise<ManagerProfile[]>;
+  createManager(token: string, input: CreateManagerInput): Promise<ManagerProfile>;
+  updateManager(token: string, input: UpdateManagerInput): Promise<void>;
+  createChampionship(token: string, input: CreateChampionshipInput): Promise<Championship>;
 
-  listAliases(): Promise<DriverAlias[]>;
-  upsertAlias(driverId: string, rawPdfName: string): Promise<DriverAlias>;
-  deleteAlias(aliasId: string): Promise<void>;
+  // Campeonatos & Watchlist (leitura publica)
+  listAllChampionships(): Promise<Championship[]>;
+  listChampionshipsByCodes(codes: string[]): Promise<Championship[]>;
+  findChampionshipByCode(code: string): Promise<Championship | null>;
 
-  listSessions(stageId?: string): Promise<Session[]>;
+  // Dados por campeonato
+  listStages(championshipId: string): Promise<Stage[]>;
+  listDrivers(championshipId: string, includeInactive?: boolean): Promise<Driver[]>;
+  createDriver(
+    token: string,
+    championshipId: string,
+    officialName: string,
+    accentColor: string
+  ): Promise<Driver>;
+  updateDriver(
+    token: string,
+    driverId: string,
+    patch: { officialName?: string; accentColor?: string; active?: boolean }
+  ): Promise<void>;
+  deleteDriver(token: string, driverId: string): Promise<void>;
+
+  listAliases(championshipId: string): Promise<DriverAlias[]>;
+  upsertAlias(
+    token: string,
+    championshipId: string,
+    driverId: string,
+    rawPdfName: string
+  ): Promise<DriverAlias>;
+  deleteAlias(token: string, aliasId: string): Promise<void>;
+
+  listSessions(championshipId: string, stageId?: string): Promise<Session[]>;
   getSessionResults(sessionId: string): Promise<SessionResult[]>;
-  listAllResults(): Promise<SessionResult[]>;
-  hasSessionWithHash(pdfHash: string): Promise<boolean>;
-  importSession(input: ImportSessionInput): Promise<Session>;
-  deleteSession(sessionId: string): Promise<void>;
+  listAllResults(championshipId: string): Promise<SessionResult[]>;
+  hasSessionWithHash(stageId: string, pdfHash: string): Promise<boolean>;
+  importSession(token: string, input: ImportSessionInput): Promise<Session>;
+  deleteSession(token: string, sessionId: string): Promise<void>;
 
-  listMembers(): Promise<GroupMember[]>;
-  addMember(input: {
-    displayName: string;
-    contact?: string | null;
-    role: Role;
-    driverId?: string | null;
-  }): Promise<GroupMember>;
-  updateMemberRole(memberId: string, role: Role): Promise<void>;
-  removeMember(memberId: string): Promise<void>;
-
-  listInvites(): Promise<GroupInvite[]>;
-  createInvite(input: {
-    role: Role;
-    targetName?: string | null;
-    createdByMemberId?: string | null;
-  }): Promise<GroupInvite>;
-  revokeInvite(inviteId: string): Promise<void>;
-  acceptInvite(token: string, displayName: string, contact?: string | null): Promise<GroupMember>;
-
-  exportSqliteBytes(): Promise<Uint8Array>;
-  importSqliteBytes(bytes: Uint8Array): Promise<void>;
-  exportJsonSnapshot(): Promise<string>;
-  resetToFactorySeed(): Promise<void>;
+  // Exportacao / backup (SQLite local opcional)
+  exportJsonSnapshot(championshipId: string): Promise<string>;
+  exportSqliteBytes?(): Promise<Uint8Array>;
+  importSqliteBytes?(bytes: Uint8Array): Promise<void>;
+  resetToFactorySeed?(): Promise<void>;
 }

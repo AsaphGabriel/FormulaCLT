@@ -27,9 +27,14 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
         <div className="absolute right-0 top-0 h-1 w-full f1-stripe" />
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
-            <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-f1-red/40 bg-f1-red/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest text-f1-red">
-              <Flag className="h-3.5 w-3.5" />
-              Campeonato de Kart · Temporada {championship.seasonYear}
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-2 rounded-full border border-f1-red/40 bg-f1-red/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest text-f1-red">
+                <Flag className="h-3.5 w-3.5" />
+                Campeonato de Kart · Temporada {championship.seasonYear}
+              </span>
+              <span className="rounded-full border border-f1-border bg-f1-bg/80 px-3 py-1 font-mono text-xs font-semibold text-slate-200">
+                CÓDIGO: {championship.code}
+              </span>
             </div>
             <h1 className="font-display text-4xl font-extrabold italic uppercase tracking-tight text-white sm:text-5xl">
               {championship.name}

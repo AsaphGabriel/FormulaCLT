@@ -1,95 +1,161 @@
 import React, { useState } from 'react';
 import {
-  Check,
-  Copy,
+  Cloud,
   Database,
   Download,
+  Flag,
   KeyRound,
-  Link2,
+  Plus,
   RotateCcw,
   Shield,
-  Trash2,
   Upload,
   UserPlus,
 } from 'lucide-react';
-import { hashOrganizerPin } from '../domain/security';
-import type { GroupInvite, GroupMember, Role } from '../domain/types';
+import type {
+  Championship,
+  DataBackendMode,
+  ManagerProfile,
+} from '../domain/types';
 
 interface AdminViewProps {
-  members: GroupMember[];
-  invites: GroupInvite[];
-  onCreateInvite: (role: Role, targetName: string) => Promise<GroupInvite>;
-  onRevokeInvite: (inviteId: string) => Promise<void>;
-  onUpdateMemberRole: (memberId: string, role: Role) => Promise<void>;
-  onRemoveMember: (memberId: string) => Promise<void>;
-  onUpdatePinHash: (newPinHash: string) => Promise<void>;
-  onExportSqlite: () => Promise<void>;
+  backendMode: DataBackendMode;
+  currentManager: ManagerProfile;
+  allChampionships: Championship[];
+  managers: ManagerProfile[];
+  onCreateChampionship: (input: {
+    code: string;
+    name: string;
+    seasonYear: number;
+    totalStages: number;
+  }) => Promise<void>;
+  onCreateManager: (input: {
+    username: string;
+    password: string;
+    isMaster: boolean;
+    championshipIds: string[];
+  }) => Promise<void>;
+  onUpdateManager: (input: {
+    managerId: string;
+    active?: boolean;
+    newPassword?: string;
+    championshipIds?: string[];
+  }) => Promise<void>;
   onExportJson: () => Promise<void>;
-  onImportSqlite: (file: File) => Promise<void>;
-  onResetFactory: () => Promise<void>;
+  onExportSqlite?: () => Promise<void>;
+  onImportSqlite?: (file: File) => Promise<void>;
+  onResetFactory?: () => Promise<void>;
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({
-  members,
-  invites,
-  onCreateInvite,
-  onRevokeInvite,
-  onUpdateMemberRole,
-  onRemoveMember,
-  onUpdatePinHash,
-  onExportSqlite,
+  backendMode,
+  currentManager,
+  allChampionships,
+  managers,
+  onCreateChampionship,
+  onCreateManager,
+  onUpdateManager,
   onExportJson,
+  onExportSqlite,
   onImportSqlite,
   onResetFactory,
 }) => {
-  const [targetName, setTargetName] = useState('');
-  const [inviteRole, setInviteRole] = useState<Role>('member');
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [newPin, setNewPin] = useState('');
+  // Novo Campeonato
+  const [champCode, setChampCode] = useState('');
+  const [champName, setChampName] = useState('');
+  const [champYear, setChampYear] = useState(2027);
+  const [champStages, setChampStages] = useState(12);
+
+  // Novo Gerenciador
+  const [mgrUser, setMgrUser] = useState('');
+  const [mgrPass, setMgrPass] = useState('');
+  const [mgrIsMaster, setMgrIsMaster] = useState(false);
+  const [mgrChampIds, setMgrChampIds] = useState<string[]>(
+    allChampionships[0] ? [allChampionships[0].id] : []
+  );
+
+  // Reset de senha rapida
+  const [resetPwdMap, setResetPwdMap] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const buildInviteUrl = (token: string) => {
-    const url = new URL(window.location.href);
-    url.searchParams.set('invite', token);
-    return url.toString();
+  const toggleChampForNewMgr = (cid: string) => {
+    setMgrChampIds((prev) =>
+      prev.includes(cid) ? prev.filter((x) => x !== cid) : [...prev, cid]
+    );
   };
 
-  const handleCreateInvite = async (e: React.FormEvent) => {
+  const toggleChampForExistingMgr = async (mgr: ManagerProfile, cid: string) => {
+    setError(null);
+    setFeedback(null);
+    const next = mgr.championshipIds.includes(cid)
+      ? mgr.championshipIds.filter((x) => x !== cid)
+      : [...mgr.championshipIds, cid];
+    try {
+      await onUpdateManager({ managerId: mgr.id, championshipIds: next });
+      setFeedback(`Acesso de "${mgr.username}" atualizado.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao atualizar acesso.');
+    }
+  };
+
+  const handleCreateChamp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setFeedback(null);
     try {
-      await onCreateInvite(inviteRole, targetName.trim());
-      setTargetName('');
-      setFeedback('Link de convite gerado com sucesso.');
+      await onCreateChampionship({
+        code: champCode.trim(),
+        name: champName.trim(),
+        seasonYear: champYear,
+        totalStages: champStages,
+      });
+      setChampCode('');
+      setChampName('');
+      setFeedback('Novo campeonato criado e adicionado à sua Watchlist.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao criar convite.');
+      setError(err instanceof Error ? err.message : 'Erro ao criar campeonato.');
     }
   };
 
-  const handleCopy = async (invite: GroupInvite) => {
-    await navigator.clipboard.writeText(buildInviteUrl(invite.token));
-    setCopiedId(invite.id);
-    setTimeout(() => setCopiedId(null), 2000);
-  };
-
-  const handleChangePin = async (e: React.FormEvent) => {
+  const handleCreateMgr = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setFeedback(null);
-    if (newPin.trim().length < 4) {
-      setError('O novo PIN deve ter pelo menos 4 caracteres.');
+    try {
+      await onCreateManager({
+        username: mgrUser.trim(),
+        password: mgrPass,
+        isMaster: mgrIsMaster,
+        championshipIds: mgrIsMaster ? [] : mgrChampIds,
+      });
+      setMgrUser('');
+      setMgrPass('');
+      setMgrIsMaster(false);
+      setFeedback('Novo gerenciador criado com sucesso (sem e-mail).');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao criar gerenciador.');
+    }
+  };
+
+  const handleResetPassword = async (mgr: ManagerProfile) => {
+    const newPwd = (resetPwdMap[mgr.id] ?? '').trim();
+    if (newPwd.length < 6) {
+      setError('A nova senha deve ter pelo menos 6 caracteres.');
       return;
     }
-    const hash = await hashOrganizerPin(newPin.trim());
-    await onUpdatePinHash(hash);
-    setNewPin('');
-    setFeedback('PIN de Organizador atualizado (armazenado apenas como hash SHA-256).');
+    setError(null);
+    setFeedback(null);
+    try {
+      await onUpdateManager({ managerId: mgr.id, newPassword: newPwd });
+      setResetPwdMap((prev) => ({ ...prev, [mgr.id]: '' }));
+      setFeedback(`Senha de "${mgr.username}" atualizada com sucesso.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao atualizar senha.');
+    }
   };
 
   const handleImportFile = async (file: File | null) => {
-    if (!file) return;
+    if (!file || !onImportSqlite) return;
     setError(null);
     setFeedback(null);
     try {
@@ -102,6 +168,38 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Status do Backend */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-4 ${
+          backendMode === 'supabase'
+            ? 'border-emerald-500/40 bg-emerald-500/10'
+            : 'border-amber-500/40 bg-amber-500/10'
+        }`}
+      >
+        <div className="flex items-center gap-3">
+          {backendMode === 'supabase' ? (
+            <Cloud className="h-5 w-5 text-emerald-400" />
+          ) : (
+            <Database className="h-5 w-5 text-amber-400" />
+          )}
+          <div>
+            <div className="font-display text-base font-bold uppercase text-white">
+              {backendMode === 'supabase'
+                ? 'Modo Nuvem Sincronizada (Supabase PostgreSQL + RLS)'
+                : 'Modo Fallback Local (SQLite WASM)'}
+            </div>
+            <p className="text-xs text-slate-300">
+              {backendMode === 'supabase'
+                ? 'Todos os membros veem os mesmos dados em tempo real pelo código do campeonato.'
+                : 'Configure VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY nos Secrets do GitHub para sincronizar para todos.'}
+            </p>
+          </div>
+        </div>
+        <span className="rounded-lg bg-f1-bg/70 px-3 py-1 font-mono text-xs text-slate-200">
+          Logado: {currentManager.username} {currentManager.isMaster ? '(Admin Master)' : '(Gerenciador)'}
+        </span>
+      </div>
+
       {feedback && (
         <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
           {feedback}
@@ -113,188 +211,299 @@ export const AdminView: React.FC<AdminViewProps> = ({
         </div>
       )}
 
-      {/* Convites e Membros */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <section className="rounded-2xl border border-f1-border bg-f1-surface p-5 lg:col-span-5">
-          <div className="mb-4 flex items-center gap-2">
-            <UserPlus className="h-4 w-4 text-f1-red" />
-            <h3 className="font-display text-lg font-bold uppercase text-white">
-              Gerar Convite para o Grupo
-            </h3>
-          </div>
-          <p className="mb-4 text-xs text-f1-muted">
-            O esquema de membros, cargos e tokens já está pronto para migração ao Supabase Auth na Fase 2.
-          </p>
-
-          <form onSubmit={handleCreateInvite} className="space-y-3">
-            <div>
-              <label className="mb-1 block text-xs uppercase tracking-wider text-f1-muted">
-                Nome do Convidado (opcional)
-              </label>
-              <input
-                type="text"
-                value={targetName}
-                onChange={(e) => setTargetName(e.target.value)}
-                placeholder="Ex.: Erick Barros"
-                className="w-full rounded-xl border border-f1-border bg-f1-bg px-3.5 py-2 text-sm text-white focus:border-f1-red focus:outline-none"
-              />
+      {/* Exclusivo Admin Master: Multi-Campeonatos + Gerenciadores */}
+      {currentManager.isMaster && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Novo Campeonato */}
+          <section className="rounded-2xl border border-f1-border bg-f1-surface p-5 lg:col-span-5">
+            <div className="mb-4 flex items-center gap-2">
+              <Flag className="h-4 w-4 text-f1-red" />
+              <h3 className="font-display text-lg font-bold uppercase text-white">
+                Criar Novo Campeonato / Grupo
+              </h3>
             </div>
+            <p className="mb-4 text-xs text-f1-muted">
+              Cada campeonato tem um código único. Basta passar esse código para qualquer pessoa seguir na Watchlist.
+            </p>
 
-            <div>
-              <label className="mb-1 block text-xs uppercase tracking-wider text-f1-muted">
-                Cargo no Grupo
-              </label>
-              <select
-                value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value as Role)}
-                className="w-full rounded-xl border border-f1-border bg-f1-bg px-3.5 py-2 text-sm text-white focus:border-f1-red focus:outline-none"
-              >
-                <option value="member">Membro (visualiza resultados e histórico)</option>
-                <option value="organizer">Organizador (sobe PDFs, pilotos e convites)</option>
-              </select>
-            </div>
-
-            <button
-              type="submit"
-              className="inline-flex items-center gap-2 rounded-xl bg-f1-red px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-f1-redHover"
-            >
-              <Link2 className="h-4 w-4" />
-              Gerar Link de Convite
-            </button>
-          </form>
-
-          {invites.length > 0 && (
-            <div className="mt-5 space-y-2 border-t border-f1-border pt-4">
-              <div className="text-xs font-semibold uppercase tracking-wider text-f1-muted">
-                Convites Gerados ({invites.length})
+            <form onSubmit={handleCreateChamp} className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs uppercase tracking-wider text-f1-muted">
+                    Código Único
+                  </label>
+                  <input
+                    type="text"
+                    value={champCode}
+                    onChange={(e) => setChampCode(e.target.value.toUpperCase())}
+                    placeholder="Ex.: KART27"
+                    className="w-full rounded-xl border border-f1-border bg-f1-bg px-3 py-2 font-mono text-sm uppercase text-white focus:border-f1-red focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs uppercase tracking-wider text-f1-muted">
+                    Temporada
+                  </label>
+                  <input
+                    type="number"
+                    value={champYear}
+                    onChange={(e) => setChampYear(Number(e.target.value))}
+                    className="w-full rounded-xl border border-f1-border bg-f1-bg px-3 py-2 font-mono text-sm text-white focus:border-f1-red focus:outline-none"
+                  />
+                </div>
               </div>
-              {invites.map((inv) => (
-                <div
-                  key={inv.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-f1-border bg-f1-bg/60 px-3 py-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate font-medium text-white">
-                      {inv.targetName || 'Convite Aberto'}{' '}
-                      <span className="ml-1 rounded bg-f1-card px-1.5 py-0.5 text-[10px] uppercase text-slate-300">
-                        {inv.role === 'organizer' ? 'Organizador' : 'Membro'}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-f1-muted">Status: {inv.status}</div>
+
+              <div>
+                <label className="mb-1 block text-xs uppercase tracking-wider text-f1-muted">
+                  Nome do Campeonato
+                </label>
+                <input
+                  type="text"
+                  value={champName}
+                  onChange={(e) => setChampName(e.target.value)}
+                  placeholder="Ex.: COPA AMIGOS DF"
+                  className="w-full rounded-xl border border-f1-border bg-f1-bg px-3 py-2 text-sm text-white focus:border-f1-red focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs uppercase tracking-wider text-f1-muted">
+                  Número de Etapas (1–24)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={24}
+                  value={champStages}
+                  onChange={(e) => setChampStages(Number(e.target.value))}
+                  className="w-full rounded-xl border border-f1-border bg-f1-bg px-3 py-2 font-mono text-sm text-white focus:border-f1-red focus:outline-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={!champCode.trim() || !champName.trim()}
+                className="inline-flex items-center gap-2 rounded-xl bg-f1-red px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-f1-redHover disabled:opacity-50"
+              >
+                <Plus className="h-4 w-4" />
+                Criar Campeonato
+              </button>
+            </form>
+          </section>
+
+          {/* Criar Gerenciador (usuario + senha, sem e-mail) */}
+          <section className="rounded-2xl border border-f1-border bg-f1-surface p-5 lg:col-span-7">
+            <div className="mb-4 flex items-center gap-2">
+              <UserPlus className="h-4 w-4 text-f1-red" />
+              <h3 className="font-display text-lg font-bold uppercase text-white">
+                Criar Gerenciador (Usuário + Senha)
+              </h3>
+            </div>
+            <p className="mb-4 text-xs text-f1-muted">
+              Sem e-mail. Você define o usuário, a senha inicial e exatamente quais campeonatos essa pessoa pode gerenciar.
+            </p>
+
+            <form onSubmit={handleCreateMgr} className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs uppercase tracking-wider text-f1-muted">
+                    Usuário
+                  </label>
+                  <input
+                    type="text"
+                    value={mgrUser}
+                    onChange={(e) => setMgrUser(e.target.value)}
+                    placeholder="Ex.: erick"
+                    className="w-full rounded-xl border border-f1-border bg-f1-bg px-3 py-2 text-sm text-white focus:border-f1-red focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs uppercase tracking-wider text-f1-muted">
+                    Senha (mín. 6 caracteres)
+                  </label>
+                  <input
+                    type="password"
+                    value={mgrPass}
+                    onChange={(e) => setMgrPass(e.target.value)}
+                    placeholder="Senha inicial"
+                    className="w-full rounded-xl border border-f1-border bg-f1-bg px-3 py-2 font-mono text-sm text-white focus:border-f1-red focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={mgrIsMaster}
+                  onChange={(e) => setMgrIsMaster(e.target.checked)}
+                  className="h-4 w-4 accent-f1-red"
+                />
+                <span>Admin Master (pode criar campeonatos e outros gerenciadores)</span>
+              </label>
+
+              {!mgrIsMaster && (
+                <div>
+                  <div className="mb-1.5 text-xs uppercase tracking-wider text-f1-muted">
+                    Campeonatos liberados para este gerenciador:
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {inv.status === 'pending' && (
-                      <>
+                  <div className="flex flex-wrap gap-2">
+                    {allChampionships.map((c) => {
+                      const checked = mgrChampIds.includes(c.id);
+                      return (
                         <button
+                          key={c.id}
                           type="button"
-                          onClick={() => handleCopy(inv)}
-                          className="rounded-lg border border-f1-border bg-f1-card p-1.5 text-slate-200 hover:border-f1-red"
-                          title="Copiar link de convite"
+                          onClick={() => toggleChampForNewMgr(c.id)}
+                          className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                            checked
+                              ? 'border-f1-red bg-f1-red/15 text-white'
+                              : 'border-f1-border bg-f1-bg text-f1-muted'
+                          }`}
                         >
-                          {copiedId === inv.id ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-400" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" />
-                          )}
+                          <span className="font-mono text-[10px] mr-1">{c.code}</span>
+                          {c.name}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onRevokeInvite(inv.id)}
-                          className="rounded-lg border border-red-500/30 bg-red-500/10 p-1.5 text-red-300 hover:bg-red-500/20"
-                          title="Revogar convite"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={mgrUser.trim().length < 3 || mgrPass.trim().length < 6}
+                className="inline-flex items-center gap-2 rounded-xl bg-f1-red px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-f1-redHover disabled:opacity-50"
+              >
+                <UserPlus className="h-4 w-4" />
+                Criar Gerenciador
+              </button>
+            </form>
+          </section>
+
+          {/* Lista de Gerenciadores Existentes */}
+          <section className="rounded-2xl border border-f1-border bg-f1-surface p-5 lg:col-span-12">
+            <div className="mb-4 flex items-center gap-2">
+              <Shield className="h-4 w-4 text-f1-red" />
+              <h3 className="font-display text-lg font-bold uppercase text-white">
+                Gerenciadores Cadastrados ({managers.length})
+              </h3>
+            </div>
+
+            <div className="space-y-3">
+              {managers.map((m) => (
+                <div
+                  key={m.id}
+                  className="rounded-xl border border-f1-border bg-f1-bg/60 p-4 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-mono text-sm font-bold text-white">{m.username}</span>
+                      <span className="ml-2 rounded bg-f1-card px-2 py-0.5 text-[10px] uppercase text-slate-300">
+                        {m.isMaster ? 'Admin Master' : 'Gerenciador'}
+                      </span>
+                      {m.active === false && (
+                        <span className="ml-2 rounded bg-red-500/20 px-2 py-0.5 text-[10px] uppercase text-red-300">
+                          Desativado
+                        </span>
+                      )}
+                    </div>
+
+                    {m.id !== currentManager.id && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateManager({ managerId: m.id, active: m.active === false })
+                        }
+                        className="rounded-lg border border-f1-border bg-f1-card px-3 py-1 text-xs text-slate-300 hover:border-f1-red"
+                      >
+                        {m.active === false ? 'Reativar' : 'Desativar'}
+                      </button>
                     )}
+                  </div>
+
+                  {!m.isMaster && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-f1-muted mr-1">Campeonatos:</span>
+                      {allChampionships.map((c) => {
+                        const allowed = m.championshipIds.includes(c.id);
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => toggleChampForExistingMgr(m, c.id)}
+                            className={`rounded-md border px-2 py-0.5 text-[11px] transition ${
+                              allowed
+                                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                                : 'border-f1-border bg-f1-surface text-f1-muted'
+                            }`}
+                          >
+                            {c.code}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <KeyRound className="h-3.5 w-3.5 text-f1-muted" />
+                    <input
+                      type="password"
+                      value={resetPwdMap[m.id] ?? ''}
+                      onChange={(e) =>
+                        setResetPwdMap((prev) => ({ ...prev, [m.id]: e.target.value }))
+                      }
+                      placeholder="Nova senha (mín. 6)"
+                      className="w-48 rounded-lg border border-f1-border bg-f1-surface px-2.5 py-1 font-mono text-xs text-white focus:border-f1-red focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleResetPassword(m)}
+                      className="rounded-lg border border-f1-border bg-f1-card px-3 py-1 text-xs font-semibold text-white hover:border-f1-red"
+                    >
+                      Trocar Senha
+                    </button>
                   </div>
                 </div>
               ))}
             </div>
-          )}
-        </section>
+          </section>
+        </div>
+      )}
 
-        {/* Membros atuais */}
-        <section className="rounded-2xl border border-f1-border bg-f1-surface p-5 lg:col-span-7">
-          <div className="mb-4 flex items-center gap-2">
-            <Shield className="h-4 w-4 text-f1-red" />
-            <h3 className="font-display text-lg font-bold uppercase text-white">
-              Membros e Cargos ({members.length})
-            </h3>
-          </div>
+      {/* Backup & Exportacao */}
+      <section className="rounded-2xl border border-f1-border bg-f1-surface p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <Database className="h-4 w-4 text-f1-red" />
+          <h3 className="font-display text-lg font-bold uppercase text-white">
+            Exportação e Backup
+          </h3>
+        </div>
 
-          <div className="space-y-2">
-            {members.map((m) => (
-              <div
-                key={m.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-f1-border bg-f1-bg/60 px-4 py-3 text-xs"
-              >
-                <div>
-                  <div className="font-semibold text-white">{m.displayName}</div>
-                  <div className="text-[11px] text-f1-muted">
-                    {m.contact || 'Membro registrado localmente'}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <select
-                    value={m.role}
-                    onChange={(e) => onUpdateMemberRole(m.id, e.target.value as Role)}
-                    className="rounded-lg border border-f1-border bg-f1-card px-2.5 py-1.5 text-xs text-white focus:border-f1-red focus:outline-none"
-                  >
-                    <option value="member">Membro</option>
-                    <option value="organizer">Organizador</option>
-                  </select>
-                  {m.id !== 'mbr_founder' && (
-                    <button
-                      type="button"
-                      onClick={() => onRemoveMember(m.id)}
-                      className="rounded-lg border border-red-500/30 bg-red-500/10 p-1.5 text-red-300 hover:bg-red-500/20"
-                      title="Remover membro"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            onClick={onExportJson}
+            className="inline-flex items-center gap-2 rounded-xl border border-f1-border bg-f1-card px-4 py-2.5 text-xs font-semibold text-white hover:border-f1-red"
+          >
+            <Download className="h-4 w-4 text-slate-300" />
+            Exportar .json do Campeonato
+          </button>
 
-      {/* Banco SQLite Local + Seguranca PIN */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-f1-border bg-f1-surface p-5 space-y-4">
-          <div className="flex items-center gap-2">
-            <Database className="h-4 w-4 text-f1-red" />
-            <h3 className="font-display text-lg font-bold uppercase text-white">
-              Banco SQL Local-Only (SQLite WASM)
-            </h3>
-          </div>
-          <p className="text-xs text-f1-muted">
-            Enquanto o banco sincronizado na nuvem (Supabase/Turso) não for ativado, você pode exportar
-            o arquivo <code>.sqlite</code> consolidado para backup ou compartilhar com outro Organizador.
-          </p>
-
-          <div className="flex flex-wrap gap-2.5">
+          {onExportSqlite && (
             <button
               type="button"
               onClick={onExportSqlite}
-              className="inline-flex items-center gap-2 rounded-xl bg-f1-card px-4 py-2.5 text-xs font-semibold text-white border border-f1-border hover:border-f1-red"
+              className="inline-flex items-center gap-2 rounded-xl border border-f1-border bg-f1-card px-4 py-2.5 text-xs font-semibold text-white hover:border-f1-red"
             >
               <Download className="h-4 w-4 text-f1-red" />
-              Exportar .sqlite
+              Exportar .sqlite local
             </button>
-            <button
-              type="button"
-              onClick={onExportJson}
-              className="inline-flex items-center gap-2 rounded-xl bg-f1-card px-4 py-2.5 text-xs font-semibold text-white border border-f1-border hover:border-f1-red"
-            >
-              <Download className="h-4 w-4 text-slate-400" />
-              Exportar .json
-            </button>
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-f1-card px-4 py-2.5 text-xs font-semibold text-white border border-f1-border hover:border-f1-red">
+          )}
+
+          {onImportSqlite && (
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-f1-border bg-f1-card px-4 py-2.5 text-xs font-semibold text-white hover:border-f1-red">
               <Upload className="h-4 w-4 text-emerald-400" />
-              Importar .sqlite
+              Importar .sqlite local
               <input
                 type="file"
                 accept=".sqlite,.db"
@@ -302,15 +511,17 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 onChange={(e) => handleImportFile(e.target.files?.[0] ?? null)}
               />
             </label>
-          </div>
+          )}
+        </div>
 
+        {onResetFactory && currentManager.isMaster && (
           <div className="border-t border-f1-border pt-3">
             <button
               type="button"
               onClick={() => {
                 if (
                   window.confirm(
-                    'Restaurar o banco local para o estado inicial da Temporada 2027 (13 pilotos, 12 etapas, 0 sessões)?'
+                    'Restaurar o banco SQLite local para a semente inicial (FCLT27, 13 pilotos, 12 etapas)?'
                   )
                 ) {
                   void onResetFactory();
@@ -322,37 +533,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
               Resetar banco local para semente inicial
             </button>
           </div>
-        </section>
-
-        <section className="rounded-2xl border border-f1-border bg-f1-surface p-5 space-y-4">
-          <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-f1-red" />
-            <h3 className="font-display text-lg font-bold uppercase text-white">
-              Alterar PIN de Organizador
-            </h3>
-          </div>
-          <p className="text-xs text-f1-muted">
-            O PIN é gravado apenas como hash SHA-256 com salt no banco SQLite local.
-          </p>
-          <form onSubmit={handleChangePin} className="flex flex-col gap-3 sm:flex-row">
-            <input
-              type="password"
-              inputMode="numeric"
-              value={newPin}
-              onChange={(e) => setNewPin(e.target.value)}
-              placeholder="Novo PIN (mín. 4 dígitos)"
-              className="flex-1 rounded-xl border border-f1-border bg-f1-bg px-3.5 py-2.5 font-mono text-sm text-white focus:border-f1-red focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={newPin.trim().length < 4}
-              className="rounded-xl bg-f1-red px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-f1-redHover disabled:opacity-50"
-            >
-              Atualizar PIN
-            </button>
-          </form>
-        </section>
-      </div>
+        )}
+      </section>
     </div>
   );
 };

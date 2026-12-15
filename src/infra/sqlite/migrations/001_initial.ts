@@ -1,9 +1,12 @@
 import type { Database } from 'sql.js';
-import { INITIAL_ORGANIZER_PIN_HASH } from '../../../domain/security';
+import {
+  INITIAL_MASTER_PASSWORD_HASH,
+  INITIAL_MASTER_USERNAME,
+} from '../../../domain/security';
 
 export const CHAMPIONSHIP_ID = 'champ_formulaclt_2027';
-
-export const MIGRATION_001_VERSION = '001_initial';
+export const CHAMPIONSHIP_CODE = 'FCLT27';
+export const MIGRATION_001_VERSION = '002_multichamp_managers';
 
 export const MIGRATION_001_UP = `
 PRAGMA foreign_keys = ON;
@@ -15,11 +18,11 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 
 CREATE TABLE IF NOT EXISTS championships (
   id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
   season_year INTEGER NOT NULL,
   total_stages INTEGER NOT NULL DEFAULT 12,
   scoring_mode TEXT NOT NULL DEFAULT 'pending',
-  organizer_pin_hash TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
 
@@ -46,32 +49,34 @@ CREATE TABLE IF NOT EXISTS drivers (
 
 CREATE TABLE IF NOT EXISTS driver_aliases (
   id TEXT PRIMARY KEY,
+  championship_id TEXT NOT NULL REFERENCES championships(id) ON DELETE CASCADE,
   driver_id TEXT NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,
   normalized_name TEXT NOT NULL,
   raw_pdf_name TEXT NOT NULL,
   created_at TEXT NOT NULL,
-  UNIQUE (normalized_name)
+  UNIQUE (championship_id, normalized_name)
 );
 
-CREATE TABLE IF NOT EXISTS group_members (
+CREATE TABLE IF NOT EXISTS managers (
   id TEXT PRIMARY KEY,
-  championship_id TEXT NOT NULL REFERENCES championships(id) ON DELETE CASCADE,
-  display_name TEXT NOT NULL,
-  contact TEXT,
-  role TEXT NOT NULL CHECK (role IN ('organizer', 'member')),
-  driver_id TEXT REFERENCES drivers(id) ON DELETE SET NULL,
-  joined_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS group_invites (
-  id TEXT PRIMARY KEY,
-  championship_id TEXT NOT NULL REFERENCES championships(id) ON DELETE CASCADE,
-  token TEXT NOT NULL UNIQUE,
-  role TEXT NOT NULL CHECK (role IN ('organizer', 'member')),
-  target_name TEXT,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'revoked')),
-  created_by_member_id TEXT REFERENCES group_members(id) ON DELETE SET NULL,
+  username TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  is_master INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS championship_managers (
+  championship_id TEXT NOT NULL REFERENCES championships(id) ON DELETE CASCADE,
+  manager_id TEXT NOT NULL REFERENCES managers(id) ON DELETE CASCADE,
+  PRIMARY KEY (championship_id, manager_id)
+);
+
+CREATE TABLE IF NOT EXISTS manager_sessions (
+  token TEXT PRIMARY KEY,
+  manager_id TEXT NOT NULL REFERENCES managers(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -82,11 +87,12 @@ CREATE TABLE IF NOT EXISTS sessions (
   track_name TEXT,
   event_date TEXT,
   source_pdf_name TEXT NOT NULL,
-  source_pdf_hash TEXT NOT NULL UNIQUE,
+  source_pdf_hash TEXT NOT NULL,
   overall_best_lap_raw_name TEXT,
   overall_best_lap_ms INTEGER,
-  imported_by_member_id TEXT REFERENCES group_members(id) ON DELETE SET NULL,
-  imported_at TEXT NOT NULL
+  imported_by_username TEXT,
+  imported_at TEXT NOT NULL,
+  UNIQUE (stage_id, source_pdf_hash)
 );
 
 CREATE TABLE IF NOT EXISTS session_results (
@@ -112,27 +118,32 @@ CREATE TABLE IF NOT EXISTS session_results (
   points_awarded REAL NOT NULL DEFAULT 0
 );
 
+CREATE INDEX IF NOT EXISTS idx_stages_champ ON stages(championship_id);
+CREATE INDEX IF NOT EXISTS idx_drivers_champ ON drivers(championship_id);
+CREATE INDEX IF NOT EXISTS idx_aliases_champ ON driver_aliases(championship_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_stage ON sessions(stage_id);
 CREATE INDEX IF NOT EXISTS idx_results_session ON session_results(session_id);
 CREATE INDEX IF NOT EXISTS idx_results_driver ON session_results(driver_id);
-CREATE INDEX IF NOT EXISTS idx_aliases_driver ON driver_aliases(driver_id);
 `;
 
 export const MIGRATION_001_DOWN = `
 PRAGMA foreign_keys = OFF;
-DROP INDEX IF EXISTS idx_aliases_driver;
 DROP INDEX IF EXISTS idx_results_driver;
 DROP INDEX IF EXISTS idx_results_session;
 DROP INDEX IF EXISTS idx_sessions_stage;
+DROP INDEX IF EXISTS idx_aliases_champ;
+DROP INDEX IF EXISTS idx_drivers_champ;
+DROP INDEX IF EXISTS idx_stages_champ;
 DROP TABLE IF EXISTS session_results;
 DROP TABLE IF EXISTS sessions;
-DROP TABLE IF EXISTS group_invites;
-DROP TABLE IF EXISTS group_members;
+DROP TABLE IF EXISTS manager_sessions;
+DROP TABLE IF EXISTS championship_managers;
+DROP TABLE IF EXISTS managers;
 DROP TABLE IF EXISTS driver_aliases;
 DROP TABLE IF EXISTS drivers;
 DROP TABLE IF EXISTS stages;
 DROP TABLE IF EXISTS championships;
-DELETE FROM schema_migrations WHERE version = '001_initial';
+DELETE FROM schema_migrations WHERE version = '002_multichamp_managers';
 PRAGMA foreign_keys = ON;
 `;
 
@@ -187,26 +198,30 @@ export function applyMigration001AndSeed(db: Database): void {
     ]);
   }
 
-  // Seed idempotente do campeonato
+  // Seed idempotente do Admin Master
+  const masterCheck = db.prepare('SELECT id FROM managers WHERE id = ?');
+  masterCheck.bind(['mgr_master']);
+  const hasMaster = masterCheck.step();
+  masterCheck.free();
+  if (!hasMaster) {
+    db.run(
+      `INSERT INTO managers (id, username, password_hash, is_master, active, created_at)
+       VALUES (?, ?, ?, 1, 1, ?)`,
+      ['mgr_master', INITIAL_MASTER_USERNAME, INITIAL_MASTER_PASSWORD_HASH, now]
+    );
+  }
+
+  // Seed idempotente do campeonato Formula CLT 2027
   const champCheck = db.prepare('SELECT id FROM championships WHERE id = ?');
   champCheck.bind([CHAMPIONSHIP_ID]);
   const hasChamp = champCheck.step();
   champCheck.free();
-
   if (hasChamp) return;
 
   db.run(
-    `INSERT INTO championships (id, name, season_year, total_stages, scoring_mode, organizer_pin_hash, created_at)
+    `INSERT INTO championships (id, code, name, season_year, total_stages, scoring_mode, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [
-      CHAMPIONSHIP_ID,
-      'FÓRMULA CLT',
-      2027,
-      12,
-      'pending',
-      INITIAL_ORGANIZER_PIN_HASH,
-      now,
-    ]
+    [CHAMPIONSHIP_ID, CHAMPIONSHIP_CODE, 'FÓRMULA CLT', 2027, 12, 'pending', now]
   );
 
   OFFICIAL_MONTHS_2027.forEach((monthLabel, idx) => {
@@ -233,10 +248,4 @@ export function applyMigration001AndSeed(db: Database): void {
       [drv.id, CHAMPIONSHIP_ID, drv.officialName, drv.accentColor, now]
     );
   }
-
-  db.run(
-    `INSERT INTO group_members (id, championship_id, display_name, contact, role, driver_id, joined_at)
-     VALUES (?, ?, ?, ?, 'organizer', ?, ?)`,
-    ['mbr_founder', CHAMPIONSHIP_ID, 'Asaph Gabriel', null, 'drv_08', now]
-  );
 }

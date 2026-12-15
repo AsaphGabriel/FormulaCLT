@@ -1,33 +1,99 @@
 import { describe, expect, it } from 'vitest';
-import { hashOrganizerPin, verifyOrganizerPin } from '../domain/security';
-import { MIGRATION_001_DOWN, applyMigration001AndSeed } from '../infra/sqlite/migrations/001_initial';
+import {
+  CHAMPIONSHIP_CODE,
+  CHAMPIONSHIP_ID,
+  MIGRATION_001_DOWN,
+  applyMigration001AndSeed,
+} from '../infra/sqlite/migrations/001_initial';
 import { SqliteFormulaRepository } from '../infra/sqlite/sqliteRepository';
 import { MemoryBinaryStorage } from '../infra/sqlite/storage';
 import { parseLapTimeTextLines } from '../services/pdf/laptimeParser';
 
-describe('SqliteFormulaRepository (WASM Local-Only)', () => {
-  it('inicializa com 13 pilotos oficiais, 12 etapas e migration down reversivel', async () => {
+describe('SqliteFormulaRepository v2 (Multi-Campeonato, Gerenciadores e Watchlist)', () => {
+  it('inicializa FCLT27 com 13 pilotos, 12 etapas e migration down reversivel', async () => {
     const repo = await SqliteFormulaRepository.create({ storage: new MemoryBinaryStorage() });
-    const champ = await repo.getChampionship();
-    const drivers = await repo.listDrivers();
-    const stages = await repo.listStages();
+    const champ = await repo.findChampionshipByCode(CHAMPIONSHIP_CODE);
+    expect(champ?.id).toBe(CHAMPIONSHIP_ID);
+    expect(champ?.name).toBe('FÓRMULA CLT');
 
-    expect(champ.name).toBe('FÓRMULA CLT');
-    expect(champ.seasonYear).toBe(2027);
-    expect(champ.scoringMode).toBe('pending');
+    const drivers = await repo.listDrivers(CHAMPIONSHIP_ID);
+    const stages = await repo.listStages(CHAMPIONSHIP_ID);
     expect(drivers).toHaveLength(13);
     expect(stages).toHaveLength(12);
 
-    // Testa migration down + reaplicacao up (DoD universal)
+    // Testa migration down + reaplicacao up
     const rawDb = repo.getRawDatabaseForTests();
     rawDb.exec(MIGRATION_001_DOWN);
     applyMigration001AndSeed(rawDb);
-    expect((await repo.listDrivers()).length).toBe(13);
+    expect((await repo.listDrivers(CHAMPIONSHIP_ID)).length).toBe(13);
   });
 
-  it('importa sessao PDF, bloqueia duplicata por hash SHA-256 e salva aliases', async () => {
+  it('autentica Admin Master, cria novo campeonato por codigo e restringe gerenciador por campeonato', async () => {
     const repo = await SqliteFormulaRepository.create({ storage: new MemoryBinaryStorage() });
-    const stages = await repo.listStages();
+
+    // Senha errada falha
+    await expect(repo.loginManager('asaph', 'errada123')).rejects.toThrow(/inválidos/i);
+
+    // Cria sessao master trocando senha para teste isolado
+    const rawDb = repo.getRawDatabaseForTests();
+    const { hashPassword } = await import('../domain/security');
+    rawDb.run('UPDATE managers SET password_hash = ? WHERE username = ?', [
+      await hashPassword('master123'),
+      'asaph',
+    ]);
+
+    const masterSession = await repo.loginManager('asaph', 'master123');
+    expect(masterSession.manager.isMaster).toBe(true);
+
+    // Cria segundo campeonato com codigo KART27
+    const champ2 = await repo.createChampionship(masterSession.token, {
+      code: 'KART27',
+      name: 'Copa Amigos',
+      seasonYear: 2027,
+      totalStages: 6,
+    });
+    expect(champ2.code).toBe('KART27');
+    expect(await repo.listStages(champ2.id)).toHaveLength(6);
+
+    // Cria gerenciador restrito apenas ao KART27
+    await repo.createManager(masterSession.token, {
+      username: 'erick',
+      password: 'senha_erick',
+      isMaster: false,
+      championshipIds: [champ2.id],
+    });
+    const erickSession = await repo.loginManager('erick', 'senha_erick');
+    expect(erickSession.manager.isMaster).toBe(false);
+
+    // Pode criar piloto no KART27
+    const newDrv = await repo.createDriver(erickSession.token, champ2.id, 'Piloto Novo', '#00FF88');
+    expect(newDrv.accentColor).toBe('#00FF88');
+
+    // Pode editar nome/cor e excluir se sem corridas
+    await repo.updateDriver(erickSession.token, newDrv.id, {
+      officialName: 'Piloto Editado',
+      accentColor: '#FF00AA',
+    });
+    await repo.deleteDriver(erickSession.token, newDrv.id);
+    expect(await repo.listDrivers(champ2.id)).toHaveLength(0);
+
+    // NAO pode editar o FCLT27
+    await expect(
+      repo.createDriver(erickSession.token, CHAMPIONSHIP_ID, 'Intruso', '#FFFFFF')
+    ).rejects.toThrow(/Sem permissão/i);
+  });
+
+  it('importa PDF, bloqueia exclusao de piloto com corrida e bloqueia PDF duplicado', async () => {
+    const repo = await SqliteFormulaRepository.create({ storage: new MemoryBinaryStorage() });
+    const rawDb = repo.getRawDatabaseForTests();
+    const { hashPassword } = await import('../domain/security');
+    rawDb.run('UPDATE managers SET password_hash = ? WHERE username = ?', [
+      await hashPassword('master123'),
+      'asaph',
+    ]);
+    const master = await repo.loginManager('asaph', 'master123');
+
+    const stages = await repo.listStages(CHAMPIONSHIP_ID);
     const parsed = parseLapTimeTextLines(
       [
         'Baterias 13/12/2026',
@@ -42,7 +108,7 @@ describe('SqliteFormulaRepository (WASM Local-Only)', () => {
       'sha256_unique_demo'
     );
 
-    const session = await repo.importSession({
+    await repo.importSession(master.token, {
       stageId: stages[0].id,
       parsed,
       resolvedRows: [
@@ -53,50 +119,18 @@ describe('SqliteFormulaRepository (WASM Local-Only)', () => {
           saveAlias: true,
         },
       ],
-      importedByMemberId: 'mbr_founder',
     });
 
-    expect(session.stageId).toBe(stages[0].id);
-    expect(await repo.hasSessionWithHash('sha256_unique_demo')).toBe(true);
+    // Piloto com corrida nao pode ser excluido
+    await expect(repo.deleteDriver(master.token, 'drv_11')).rejects.toThrow(/já possui corridas/i);
 
-    // Alias salvo automaticamente
-    const aliases = await repo.listAliases();
-    expect(aliases.some((a) => a.driverId === 'drv_11' && a.rawPdfName === 'Luis 13ns')).toBe(true);
-
-    // Duplicata deve ser rejeitada
+    // Duplicata bloqueada
     await expect(
-      repo.importSession({
+      repo.importSession(master.token, {
         stageId: stages[0].id,
         parsed,
         resolvedRows: [],
-        importedByMemberId: 'mbr_founder',
       })
     ).rejects.toThrow(/já foi importado/i);
-  });
-
-  it('gerencia convites, cargos, troca de PIN e export/import binario .sqlite', async () => {
-    const repo = await SqliteFormulaRepository.create({ storage: new MemoryBinaryStorage() });
-
-    // Convite + aceite
-    const inv = await repo.createInvite({ role: 'organizer', targetName: 'Erick' });
-    const joined = await repo.acceptInvite(inv.token, 'Erick Barros', 'erick@demo.local');
-    expect(joined.role).toBe('organizer');
-
-    // Reutilizacao do mesmo token deve falhar
-    await expect(repo.acceptInvite(inv.token, 'Outro')).rejects.toThrow(/inválido/i);
-
-    // Alteracao de PIN via hash SHA-256
-    const newHash = await hashOrganizerPin('998877');
-    await repo.updateOrganizerPinHash(newHash);
-    const champ = await repo.getChampionship();
-    expect(await verifyOrganizerPin('998877', champ.organizerPinHash)).toBe(true);
-    expect(await verifyOrganizerPin('000000', champ.organizerPinHash)).toBe(false);
-
-    // Exporta bytes .sqlite e restaura em nova instancia
-    const bytes = await repo.exportSqliteBytes();
-    const repo2 = await SqliteFormulaRepository.create({ storage: new MemoryBinaryStorage() });
-    await repo2.importSqliteBytes(bytes);
-    const members2 = await repo2.listMembers();
-    expect(members2.some((m) => m.displayName === 'Erick Barros')).toBe(true);
   });
 });

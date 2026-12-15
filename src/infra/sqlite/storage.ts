@@ -1,6 +1,6 @@
 const DB_NAME = 'formulaclt_sqlite_store';
 const STORE_NAME = 'snapshots';
-const KEY_NAME = 'main_db_v1';
+const KEY_NAME = 'main_db_v2';
 
 export interface BinaryStorage {
   load(): Promise<Uint8Array | null>;

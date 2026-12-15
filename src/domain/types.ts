@@ -1,16 +1,15 @@
-export type Role = 'organizer' | 'member';
 export type StageStatus = 'scheduled' | 'completed' | 'cancelled';
 export type SessionType = 'race' | 'qualifying' | 'heat';
 export type ScoringMode = 'pending' | 'active';
-export type InviteStatus = 'pending' | 'accepted' | 'revoked';
+export type DataBackendMode = 'supabase' | 'sqlite_local';
 
 export interface Championship {
   id: string;
+  code: string;
   name: string;
   seasonYear: number;
   totalStages: number;
   scoringMode: ScoringMode;
-  organizerPinHash: string;
   createdAt: string;
 }
 
@@ -36,31 +35,25 @@ export interface Driver {
 
 export interface DriverAlias {
   id: string;
+  championshipId: string;
   driverId: string;
   normalizedName: string;
   rawPdfName: string;
   createdAt: string;
 }
 
-export interface GroupMember {
+export interface ManagerProfile {
   id: string;
-  championshipId: string;
-  displayName: string;
-  contact: string | null;
-  role: Role;
-  driverId: string | null;
-  joinedAt: string;
+  username: string;
+  isMaster: boolean;
+  active?: boolean;
+  championshipIds: string[];
+  createdAt?: string;
 }
 
-export interface GroupInvite {
-  id: string;
-  championshipId: string;
+export interface ManagerSession {
   token: string;
-  role: Role;
-  targetName: string | null;
-  status: InviteStatus;
-  createdByMemberId: string | null;
-  createdAt: string;
+  manager: ManagerProfile;
 }
 
 export interface Session {
@@ -74,7 +67,7 @@ export interface Session {
   sourcePdfHash: string;
   overallBestLapRawName: string | null;
   overallBestLapMs: number | null;
-  importedByMemberId: string | null;
+  importedByUsername: string | null;
   importedAt: string;
 }
 

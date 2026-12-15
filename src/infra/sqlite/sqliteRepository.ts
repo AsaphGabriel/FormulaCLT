@@ -1,20 +1,34 @@
 import initSqlJs, { type Database, type SqlJsStatic, type SqlValue } from 'sql.js';
 import { normalizeName } from '../../domain/matcher';
-import type { FormulaRepository, ImportSessionInput } from '../../domain/repositories';
-import { generateId, generateInviteToken } from '../../domain/security';
+import type {
+  CreateChampionshipInput,
+  CreateManagerInput,
+  FormulaRepository,
+  ImportSessionInput,
+  UpdateManagerInput,
+} from '../../domain/repositories';
+import {
+  generateId,
+  generateSessionToken,
+  hashPassword,
+  verifyPassword,
+} from '../../domain/security';
 import type {
   Championship,
   Driver,
   DriverAlias,
-  GroupInvite,
-  GroupMember,
-  Role,
+  ManagerProfile,
+  ManagerSession,
   Session,
   SessionResult,
   Stage,
   StageStatus,
 } from '../../domain/types';
-import { applyMigration001AndSeed, CHAMPIONSHIP_ID } from './migrations/001_initial';
+import { normalizeChampionshipCode } from '../../domain/watchlist';
+import {
+  applyMigration001AndSeed,
+  OFFICIAL_MONTHS_2027,
+} from './migrations/001_initial';
 import { createDefaultStorage, type BinaryStorage } from './storage';
 
 type RowObj = Record<string, SqlValue>;
@@ -36,6 +50,7 @@ function queryOne(db: Database, sql: string, params: SqlValue[] = []): RowObj | 
 }
 
 export class SqliteFormulaRepository implements FormulaRepository {
+  readonly backendMode = 'sqlite_local' as const;
   private SQL: SqlJsStatic;
   private db: Database;
   private storage: BinaryStorage;
@@ -80,29 +95,250 @@ export class SqliteFormulaRepository implements FormulaRepository {
     return this.db;
   }
 
-  async getChampionship(): Promise<Championship> {
-    const row = queryOne(this.db, 'SELECT * FROM championships WHERE id = ?', [CHAMPIONSHIP_ID]);
-    if (!row) throw new Error('Campeonato não encontrado no banco local.');
+  private buildManagerProfile(row: RowObj): ManagerProfile {
+    const isMaster = Number(row.is_master) === 1;
+    const champRows = isMaster
+      ? queryAll(this.db, 'SELECT id FROM championships')
+      : queryAll(
+          this.db,
+          'SELECT championship_id AS id FROM championship_managers WHERE manager_id = ?',
+          [String(row.id)]
+        );
     return {
       id: String(row.id),
-      name: String(row.name),
-      seasonYear: Number(row.season_year),
-      totalStages: Number(row.total_stages),
-      scoringMode: String(row.scoring_mode) as Championship['scoringMode'],
-      organizerPinHash: String(row.organizer_pin_hash),
+      username: String(row.username),
+      isMaster,
+      active: Number(row.active) === 1,
+      championshipIds: champRows.map((c) => String(c.id)),
       createdAt: String(row.created_at),
     };
   }
 
-  async updateOrganizerPinHash(newPinHash: string): Promise<void> {
-    this.db.run('UPDATE championships SET organizer_pin_hash = ? WHERE id = ?', [
-      newPinHash,
-      CHAMPIONSHIP_ID,
-    ]);
+  private requireManager(token: string): ManagerProfile {
+    const row = queryOne(
+      this.db,
+      `SELECT m.*
+       FROM manager_sessions s
+       JOIN managers m ON m.id = s.manager_id
+       WHERE s.token = ? AND s.expires_at > ? AND m.active = 1`,
+      [token, new Date().toISOString()]
+    );
+    if (!row) {
+      throw new Error('Sessão de gerenciador inválida ou expirada.');
+    }
+    return this.buildManagerProfile(row);
+  }
+
+  private assertCanManage(token: string, championshipId: string): ManagerProfile {
+    const mgr = this.requireManager(token);
+    if (mgr.isMaster) return mgr;
+    if (!mgr.championshipIds.includes(championshipId)) {
+      throw new Error('Sem permissão para editar este campeonato.');
+    }
+    return mgr;
+  }
+
+  async loginManager(username: string, password: string): Promise<ManagerSession> {
+    const cleanUser = username.trim().toLowerCase();
+    const row = queryOne(
+      this.db,
+      'SELECT * FROM managers WHERE lower(username) = ? AND active = 1',
+      [cleanUser]
+    );
+    if (!row) {
+      throw new Error('Usuário ou senha inválidos.');
+    }
+
+    const ok = await verifyPassword(password, String(row.password_hash));
+    if (!ok) {
+      throw new Error('Usuário ou senha inválidos.');
+    }
+
+    const token = generateSessionToken();
+    const now = new Date();
+    const expires = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    this.db.run(
+      'INSERT INTO manager_sessions (token, manager_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
+      [token, String(row.id), now.toISOString(), expires.toISOString()]
+    );
+    await this.persist();
+    return { token, manager: this.buildManagerProfile(row) };
+  }
+
+  async whoamiManager(token: string): Promise<ManagerProfile | null> {
+    try {
+      return this.requireManager(token);
+    } catch {
+      return null;
+    }
+  }
+
+  async logoutManager(token: string): Promise<void> {
+    this.db.run('DELETE FROM manager_sessions WHERE token = ?', [token]);
     await this.persist();
   }
 
-  async listStages(): Promise<Stage[]> {
+  async listManagers(token: string): Promise<ManagerProfile[]> {
+    const mgr = this.requireManager(token);
+    if (!mgr.isMaster) {
+      throw new Error('Apenas o Admin Master pode gerenciar usuários.');
+    }
+    const rows = queryAll(this.db, 'SELECT * FROM managers ORDER BY created_at ASC');
+    return rows.map((r) => this.buildManagerProfile(r));
+  }
+
+  async createManager(token: string, input: CreateManagerInput): Promise<ManagerProfile> {
+    const mgr = this.requireManager(token);
+    if (!mgr.isMaster) {
+      throw new Error('Apenas o Admin Master pode criar gerenciadores.');
+    }
+    const cleanUser = input.username.trim().toLowerCase();
+    if (cleanUser.length < 3 || input.password.trim().length < 6) {
+      throw new Error('Usuário (mín. 3) e senha (mín. 6) são obrigatórios.');
+    }
+
+    const id = generateId('mgr');
+    const now = new Date().toISOString();
+    const hash = await hashPassword(input.password);
+    this.db.run(
+      `INSERT INTO managers (id, username, password_hash, is_master, active, created_at)
+       VALUES (?, ?, ?, ?, 1, ?)`,
+      [id, cleanUser, hash, input.isMaster ? 1 : 0, now]
+    );
+
+    for (const cid of input.championshipIds) {
+      this.db.run(
+        'INSERT OR IGNORE INTO championship_managers (championship_id, manager_id) VALUES (?, ?)',
+        [cid, id]
+      );
+    }
+
+    await this.persist();
+    const created = queryOne(this.db, 'SELECT * FROM managers WHERE id = ?', [id]);
+    return this.buildManagerProfile(created!);
+  }
+
+  async updateManager(token: string, input: UpdateManagerInput): Promise<void> {
+    const mgr = this.requireManager(token);
+    if (!mgr.isMaster) {
+      throw new Error('Apenas o Admin Master pode alterar gerenciadores.');
+    }
+
+    if (input.active !== undefined) {
+      this.db.run('UPDATE managers SET active = ? WHERE id = ?', [
+        input.active ? 1 : 0,
+        input.managerId,
+      ]);
+    }
+    if (input.newPassword && input.newPassword.trim().length >= 6) {
+      const hash = await hashPassword(input.newPassword);
+      this.db.run('UPDATE managers SET password_hash = ? WHERE id = ?', [hash, input.managerId]);
+    }
+    if (input.championshipIds !== undefined) {
+      this.db.run('DELETE FROM championship_managers WHERE manager_id = ?', [input.managerId]);
+      for (const cid of input.championshipIds) {
+        this.db.run(
+          'INSERT OR IGNORE INTO championship_managers (championship_id, manager_id) VALUES (?, ?)',
+          [cid, input.managerId]
+        );
+      }
+    }
+    await this.persist();
+  }
+
+  async createChampionship(token: string, input: CreateChampionshipInput): Promise<Championship> {
+    const mgr = this.requireManager(token);
+    if (!mgr.isMaster) {
+      throw new Error('Apenas o Admin Master pode criar novos campeonatos.');
+    }
+
+    const code = normalizeChampionshipCode(input.code);
+    if (code.length < 3) {
+      throw new Error('Código do campeonato deve ter ao menos 3 caracteres.');
+    }
+    const name = input.name.trim().toUpperCase();
+    if (!name) throw new Error('Informe o nome do campeonato.');
+
+    const totalStages = Math.max(1, Math.min(24, input.totalStages));
+    const id = generateId('champ');
+    const now = new Date().toISOString();
+
+    this.db.exec('BEGIN TRANSACTION;');
+    try {
+      this.db.run(
+        `INSERT INTO championships (id, code, name, season_year, total_stages, scoring_mode, created_at)
+         VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
+        [id, code, name, input.seasonYear, totalStages, now]
+      );
+
+      for (let i = 1; i <= totalStages; i += 1) {
+        this.db.run(
+          `INSERT INTO stages (id, championship_id, stage_number, name, month_label, scheduled_date, status)
+           VALUES (?, ?, ?, ?, ?, NULL, 'scheduled')`,
+          [
+            `${id}_stg_${String(i).padStart(2, '0')}`,
+            id,
+            i,
+            `ETAPA ${i}`,
+            OFFICIAL_MONTHS_2027[i - 1] ?? `ETAPA ${i}`,
+          ]
+        );
+      }
+      this.db.exec('COMMIT;');
+    } catch (err) {
+      this.db.exec('ROLLBACK;');
+      throw err;
+    }
+
+    await this.persist();
+    return {
+      id,
+      code,
+      name,
+      seasonYear: input.seasonYear,
+      totalStages,
+      scoringMode: 'pending',
+      createdAt: now,
+    };
+  }
+
+  private mapChampionship(r: RowObj): Championship {
+    return {
+      id: String(r.id),
+      code: String(r.code),
+      name: String(r.name),
+      seasonYear: Number(r.season_year),
+      totalStages: Number(r.total_stages),
+      scoringMode: String(r.scoring_mode) as Championship['scoringMode'],
+      createdAt: String(r.created_at),
+    };
+  }
+
+  async listAllChampionships(): Promise<Championship[]> {
+    const rows = queryAll(this.db, 'SELECT * FROM championships ORDER BY created_at ASC');
+    return rows.map((r) => this.mapChampionship(r));
+  }
+
+  async listChampionshipsByCodes(codes: string[]): Promise<Championship[]> {
+    const clean = codes.map(normalizeChampionshipCode).filter(Boolean);
+    if (clean.length === 0) return [];
+    const placeholders = clean.map(() => '?').join(', ');
+    const rows = queryAll(
+      this.db,
+      `SELECT * FROM championships WHERE upper(code) IN (${placeholders}) ORDER BY created_at ASC`,
+      clean
+    );
+    return rows.map((r) => this.mapChampionship(r));
+  }
+
+  async findChampionshipByCode(code: string): Promise<Championship | null> {
+    const clean = normalizeChampionshipCode(code);
+    if (!clean) return null;
+    const row = queryOne(this.db, 'SELECT * FROM championships WHERE upper(code) = ?', [clean]);
+    return row ? this.mapChampionship(row) : null;
+  }
+
+  async listStages(championshipId: string): Promise<Stage[]> {
     const rows = queryAll(
       this.db,
       `SELECT s.*, COUNT(sess.id) AS session_count
@@ -111,7 +347,7 @@ export class SqliteFormulaRepository implements FormulaRepository {
        WHERE s.championship_id = ?
        GROUP BY s.id
        ORDER BY s.stage_number ASC`,
-      [CHAMPIONSHIP_ID]
+      [championshipId]
     );
     return rows.map((r) => ({
       id: String(r.id),
@@ -125,28 +361,11 @@ export class SqliteFormulaRepository implements FormulaRepository {
     }));
   }
 
-  async updateStageStatus(
-    stageId: string,
-    status: StageStatus,
-    scheduledDate?: string | null
-  ): Promise<void> {
-    if (scheduledDate !== undefined) {
-      this.db.run('UPDATE stages SET status = ?, scheduled_date = ? WHERE id = ?', [
-        status,
-        scheduledDate,
-        stageId,
-      ]);
-    } else {
-      this.db.run('UPDATE stages SET status = ? WHERE id = ?', [status, stageId]);
-    }
-    await this.persist();
-  }
-
-  async listDrivers(includeInactive = false): Promise<Driver[]> {
+  async listDrivers(championshipId: string, includeInactive = false): Promise<Driver[]> {
     const sql = includeInactive
       ? 'SELECT * FROM drivers WHERE championship_id = ? ORDER BY rowid ASC'
       : 'SELECT * FROM drivers WHERE championship_id = ? AND active = 1 ORDER BY rowid ASC';
-    const rows = queryAll(this.db, sql, [CHAMPIONSHIP_ID]);
+    const rows = queryAll(this.db, sql, [championshipId]);
     return rows.map((r) => ({
       id: String(r.id),
       championshipId: String(r.championship_id),
@@ -157,7 +376,13 @@ export class SqliteFormulaRepository implements FormulaRepository {
     }));
   }
 
-  async createDriver(officialName: string, accentColor: string): Promise<Driver> {
+  async createDriver(
+    token: string,
+    championshipId: string,
+    officialName: string,
+    accentColor: string
+  ): Promise<Driver> {
+    this.assertCanManage(token, championshipId);
     const cleanName = officialName.trim().toUpperCase();
     if (!cleanName) throw new Error('Informe o nome oficial do piloto.');
 
@@ -166,12 +391,12 @@ export class SqliteFormulaRepository implements FormulaRepository {
     this.db.run(
       `INSERT INTO drivers (id, championship_id, official_name, accent_color, active, created_at)
        VALUES (?, ?, ?, ?, 1, ?)`,
-      [id, CHAMPIONSHIP_ID, cleanName, accentColor, now]
+      [id, championshipId, cleanName, accentColor, now]
     );
     await this.persist();
     return {
       id,
-      championshipId: CHAMPIONSHIP_ID,
+      championshipId,
       officialName: cleanName,
       accentColor,
       active: true,
@@ -180,11 +405,13 @@ export class SqliteFormulaRepository implements FormulaRepository {
   }
 
   async updateDriver(
+    token: string,
     driverId: string,
     patch: { officialName?: string; accentColor?: string; active?: boolean }
   ): Promise<void> {
     const existing = queryOne(this.db, 'SELECT * FROM drivers WHERE id = ?', [driverId]);
     if (!existing) throw new Error('Piloto não encontrado.');
+    this.assertCanManage(token, String(existing.championship_id));
 
     const officialName =
       patch.officialName !== undefined
@@ -200,10 +427,33 @@ export class SqliteFormulaRepository implements FormulaRepository {
     await this.persist();
   }
 
-  async listAliases(): Promise<DriverAlias[]> {
-    const rows = queryAll(this.db, 'SELECT * FROM driver_aliases ORDER BY created_at DESC');
+  async deleteDriver(token: string, driverId: string): Promise<void> {
+    const existing = queryOne(this.db, 'SELECT * FROM drivers WHERE id = ?', [driverId]);
+    if (!existing) throw new Error('Piloto não encontrado.');
+    this.assertCanManage(token, String(existing.championship_id));
+
+    const hasResults = queryOne(
+      this.db,
+      'SELECT id FROM session_results WHERE driver_id = ? LIMIT 1',
+      [driverId]
+    );
+    if (hasResults) {
+      throw new Error('Este piloto já possui corridas registradas. Desative-o em vez de excluir.');
+    }
+
+    this.db.run('DELETE FROM drivers WHERE id = ?', [driverId]);
+    await this.persist();
+  }
+
+  async listAliases(championshipId: string): Promise<DriverAlias[]> {
+    const rows = queryAll(
+      this.db,
+      'SELECT * FROM driver_aliases WHERE championship_id = ? ORDER BY created_at DESC',
+      [championshipId]
+    );
     return rows.map((r) => ({
       id: String(r.id),
+      championshipId: String(r.championship_id),
       driverId: String(r.driver_id),
       normalizedName: String(r.normalized_name),
       rawPdfName: String(r.raw_pdf_name),
@@ -211,14 +461,20 @@ export class SqliteFormulaRepository implements FormulaRepository {
     }));
   }
 
-  async upsertAlias(driverId: string, rawPdfName: string): Promise<DriverAlias> {
+  async upsertAlias(
+    token: string,
+    championshipId: string,
+    driverId: string,
+    rawPdfName: string
+  ): Promise<DriverAlias> {
+    this.assertCanManage(token, championshipId);
     const normalizedName = normalizeName(rawPdfName);
     if (!normalizedName) throw new Error('Apelido inválido.');
 
     const existing = queryOne(
       this.db,
-      'SELECT * FROM driver_aliases WHERE normalized_name = ?',
-      [normalizedName]
+      'SELECT * FROM driver_aliases WHERE championship_id = ? AND normalized_name = ?',
+      [championshipId, normalizedName]
     );
     const now = new Date().toISOString();
 
@@ -230,6 +486,7 @@ export class SqliteFormulaRepository implements FormulaRepository {
       await this.persist();
       return {
         id: String(existing.id),
+        championshipId,
         driverId,
         normalizedName,
         rawPdfName: rawPdfName.trim(),
@@ -239,13 +496,14 @@ export class SqliteFormulaRepository implements FormulaRepository {
 
     const id = generateId('ali');
     this.db.run(
-      `INSERT INTO driver_aliases (id, driver_id, normalized_name, raw_pdf_name, created_at)
-       VALUES (?, ?, ?, ?, ?)`,
-      [id, driverId, normalizedName, rawPdfName.trim(), now]
+      `INSERT INTO driver_aliases (id, championship_id, driver_id, normalized_name, raw_pdf_name, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [id, championshipId, driverId, normalizedName, rawPdfName.trim(), now]
     );
     await this.persist();
     return {
       id,
+      championshipId,
       driverId,
       normalizedName,
       rawPdfName: rawPdfName.trim(),
@@ -253,19 +511,32 @@ export class SqliteFormulaRepository implements FormulaRepository {
     };
   }
 
-  async deleteAlias(aliasId: string): Promise<void> {
+  async deleteAlias(token: string, aliasId: string): Promise<void> {
+    const existing = queryOne(this.db, 'SELECT championship_id FROM driver_aliases WHERE id = ?', [
+      aliasId,
+    ]);
+    if (!existing) return;
+    this.assertCanManage(token, String(existing.championship_id));
     this.db.run('DELETE FROM driver_aliases WHERE id = ?', [aliasId]);
     await this.persist();
   }
 
-  async listSessions(stageId?: string): Promise<Session[]> {
+  async listSessions(championshipId: string, stageId?: string): Promise<Session[]> {
     const rows = stageId
       ? queryAll(
           this.db,
           'SELECT * FROM sessions WHERE stage_id = ? ORDER BY imported_at DESC',
           [stageId]
         )
-      : queryAll(this.db, 'SELECT * FROM sessions ORDER BY imported_at DESC');
+      : queryAll(
+          this.db,
+          `SELECT sess.*
+           FROM sessions sess
+           JOIN stages st ON st.id = sess.stage_id
+           WHERE st.championship_id = ?
+           ORDER BY sess.imported_at DESC`,
+          [championshipId]
+        );
 
     return rows.map((r) => ({
       id: String(r.id),
@@ -280,7 +551,7 @@ export class SqliteFormulaRepository implements FormulaRepository {
         ? String(r.overall_best_lap_raw_name)
         : null,
       overallBestLapMs: r.overall_best_lap_ms !== null ? Number(r.overall_best_lap_ms) : null,
-      importedByMemberId: r.imported_by_member_id ? String(r.imported_by_member_id) : null,
+      importedByUsername: r.imported_by_username ? String(r.imported_by_username) : null,
       importedAt: String(r.imported_at),
     }));
   }
@@ -321,20 +592,39 @@ export class SqliteFormulaRepository implements FormulaRepository {
     return rows.map((r) => this.mapResultRow(r));
   }
 
-  async listAllResults(): Promise<SessionResult[]> {
-    const rows = queryAll(this.db, 'SELECT * FROM session_results');
+  async listAllResults(championshipId: string): Promise<SessionResult[]> {
+    const rows = queryAll(
+      this.db,
+      `SELECT res.*
+       FROM session_results res
+       JOIN sessions sess ON sess.id = res.session_id
+       JOIN stages st ON st.id = sess.stage_id
+       WHERE st.championship_id = ?`,
+      [championshipId]
+    );
     return rows.map((r) => this.mapResultRow(r));
   }
 
-  async hasSessionWithHash(pdfHash: string): Promise<boolean> {
-    const row = queryOne(this.db, 'SELECT id FROM sessions WHERE source_pdf_hash = ?', [pdfHash]);
+  async hasSessionWithHash(stageId: string, pdfHash: string): Promise<boolean> {
+    const row = queryOne(
+      this.db,
+      'SELECT id FROM sessions WHERE stage_id = ? AND source_pdf_hash = ?',
+      [stageId, pdfHash]
+    );
     return row !== null;
   }
 
-  async importSession(input: ImportSessionInput): Promise<Session> {
-    const duplicate = await this.hasSessionWithHash(input.parsed.sourcePdfHash);
+  async importSession(token: string, input: ImportSessionInput): Promise<Session> {
+    const stageRow = queryOne(this.db, 'SELECT championship_id FROM stages WHERE id = ?', [
+      input.stageId,
+    ]);
+    if (!stageRow) throw new Error('Etapa não encontrada.');
+    const championshipId = String(stageRow.championship_id);
+    const mgr = this.assertCanManage(token, championshipId);
+
+    const duplicate = await this.hasSessionWithHash(input.stageId, input.parsed.sourcePdfHash);
     if (duplicate) {
-      throw new Error('Este arquivo PDF já foi importado anteriormente (hash SHA-256 duplicado).');
+      throw new Error('Este arquivo PDF já foi importado nesta etapa (hash SHA-256 duplicado).');
     }
 
     const sessionId = generateId('ses');
@@ -346,7 +636,7 @@ export class SqliteFormulaRepository implements FormulaRepository {
         `INSERT INTO sessions (
           id, stage_id, title, session_type, track_name, event_date,
           source_pdf_name, source_pdf_hash, overall_best_lap_raw_name,
-          overall_best_lap_ms, imported_by_member_id, imported_at
+          overall_best_lap_ms, imported_by_username, imported_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           sessionId,
@@ -359,7 +649,7 @@ export class SqliteFormulaRepository implements FormulaRepository {
           input.parsed.sourcePdfHash,
           input.parsed.overallBestLapRawName,
           input.parsed.overallBestLapMs,
-          input.importedByMemberId,
+          mgr.username,
           now,
         ]
       );
@@ -402,8 +692,8 @@ export class SqliteFormulaRepository implements FormulaRepository {
           if (normalized) {
             const existingAlias = queryOne(
               this.db,
-              'SELECT id FROM driver_aliases WHERE normalized_name = ?',
-              [normalized]
+              'SELECT id FROM driver_aliases WHERE championship_id = ? AND normalized_name = ?',
+              [championshipId, normalized]
             );
             if (existingAlias) {
               this.db.run(
@@ -412,9 +702,9 @@ export class SqliteFormulaRepository implements FormulaRepository {
               );
             } else {
               this.db.run(
-                `INSERT INTO driver_aliases (id, driver_id, normalized_name, raw_pdf_name, created_at)
-                 VALUES (?, ?, ?, ?, ?)`,
-                [generateId('ali'), item.driverId, normalized, r.rawName.trim(), now]
+                `INSERT INTO driver_aliases (id, championship_id, driver_id, normalized_name, raw_pdf_name, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?)`,
+                [generateId('ali'), championshipId, item.driverId, normalized, r.rawName.trim(), now]
               );
             }
           }
@@ -440,169 +730,32 @@ export class SqliteFormulaRepository implements FormulaRepository {
       sourcePdfHash: input.parsed.sourcePdfHash,
       overallBestLapRawName: input.parsed.overallBestLapRawName,
       overallBestLapMs: input.parsed.overallBestLapMs,
-      importedByMemberId: input.importedByMemberId,
+      importedByUsername: mgr.username,
       importedAt: now,
     };
   }
 
-  async deleteSession(sessionId: string): Promise<void> {
-    const sess = queryOne(this.db, 'SELECT stage_id FROM sessions WHERE id = ?', [sessionId]);
+  async deleteSession(token: string, sessionId: string): Promise<void> {
+    const sess = queryOne(
+      this.db,
+      `SELECT s.stage_id, st.championship_id
+       FROM sessions s JOIN stages st ON st.id = s.stage_id
+       WHERE s.id = ?`,
+      [sessionId]
+    );
+    if (!sess) return;
+    this.assertCanManage(token, String(sess.championship_id));
+
     this.db.run('DELETE FROM sessions WHERE id = ?', [sessionId]);
-    if (sess?.stage_id) {
-      const remaining = queryOne(
-        this.db,
-        'SELECT COUNT(*) AS cnt FROM sessions WHERE stage_id = ?',
-        [String(sess.stage_id)]
-      );
-      if (Number(remaining?.cnt ?? 0) === 0) {
-        this.db.run("UPDATE stages SET status = 'scheduled' WHERE id = ?", [
-          String(sess.stage_id),
-        ]);
-      }
+    const remaining = queryOne(
+      this.db,
+      'SELECT COUNT(*) AS cnt FROM sessions WHERE stage_id = ?',
+      [String(sess.stage_id)]
+    );
+    if (Number(remaining?.cnt ?? 0) === 0) {
+      this.db.run("UPDATE stages SET status = 'scheduled' WHERE id = ?", [String(sess.stage_id)]);
     }
     await this.persist();
-  }
-
-  async listMembers(): Promise<GroupMember[]> {
-    const rows = queryAll(
-      this.db,
-      'SELECT * FROM group_members WHERE championship_id = ? ORDER BY joined_at ASC',
-      [CHAMPIONSHIP_ID]
-    );
-    return rows.map((r) => ({
-      id: String(r.id),
-      championshipId: String(r.championship_id),
-      displayName: String(r.display_name),
-      contact: r.contact ? String(r.contact) : null,
-      role: String(r.role) as Role,
-      driverId: r.driver_id ? String(r.driver_id) : null,
-      joinedAt: String(r.joined_at),
-    }));
-  }
-
-  async addMember(input: {
-    displayName: string;
-    contact?: string | null;
-    role: Role;
-    driverId?: string | null;
-  }): Promise<GroupMember> {
-    const id = generateId('mbr');
-    const now = new Date().toISOString();
-    this.db.run(
-      `INSERT INTO group_members (id, championship_id, display_name, contact, role, driver_id, joined_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        CHAMPIONSHIP_ID,
-        input.displayName.trim(),
-        input.contact?.trim() || null,
-        input.role,
-        input.driverId ?? null,
-        now,
-      ]
-    );
-    await this.persist();
-    return {
-      id,
-      championshipId: CHAMPIONSHIP_ID,
-      displayName: input.displayName.trim(),
-      contact: input.contact?.trim() || null,
-      role: input.role,
-      driverId: input.driverId ?? null,
-      joinedAt: now,
-    };
-  }
-
-  async updateMemberRole(memberId: string, role: Role): Promise<void> {
-    this.db.run('UPDATE group_members SET role = ? WHERE id = ?', [role, memberId]);
-    await this.persist();
-  }
-
-  async removeMember(memberId: string): Promise<void> {
-    this.db.run('DELETE FROM group_members WHERE id = ?', [memberId]);
-    await this.persist();
-  }
-
-  async listInvites(): Promise<GroupInvite[]> {
-    const rows = queryAll(
-      this.db,
-      'SELECT * FROM group_invites WHERE championship_id = ? ORDER BY created_at DESC',
-      [CHAMPIONSHIP_ID]
-    );
-    return rows.map((r) => ({
-      id: String(r.id),
-      championshipId: String(r.championship_id),
-      token: String(r.token),
-      role: String(r.role) as Role,
-      targetName: r.target_name ? String(r.target_name) : null,
-      status: String(r.status) as GroupInvite['status'],
-      createdByMemberId: r.created_by_member_id ? String(r.created_by_member_id) : null,
-      createdAt: String(r.created_at),
-    }));
-  }
-
-  async createInvite(input: {
-    role: Role;
-    targetName?: string | null;
-    createdByMemberId?: string | null;
-  }): Promise<GroupInvite> {
-    const id = generateId('inv');
-    const token = generateInviteToken();
-    const now = new Date().toISOString();
-
-    this.db.run(
-      `INSERT INTO group_invites (id, championship_id, token, role, target_name, status, created_by_member_id, created_at)
-       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
-      [
-        id,
-        CHAMPIONSHIP_ID,
-        token,
-        input.role,
-        input.targetName?.trim() || null,
-        input.createdByMemberId ?? null,
-        now,
-      ]
-    );
-    await this.persist();
-    return {
-      id,
-      championshipId: CHAMPIONSHIP_ID,
-      token,
-      role: input.role,
-      targetName: input.targetName?.trim() || null,
-      status: 'pending',
-      createdByMemberId: input.createdByMemberId ?? null,
-      createdAt: now,
-    };
-  }
-
-  async revokeInvite(inviteId: string): Promise<void> {
-    this.db.run("UPDATE group_invites SET status = 'revoked' WHERE id = ?", [inviteId]);
-    await this.persist();
-  }
-
-  async acceptInvite(
-    token: string,
-    displayName: string,
-    contact?: string | null
-  ): Promise<GroupMember> {
-    const invite = queryOne(
-      this.db,
-      "SELECT * FROM group_invites WHERE token = ? AND status = 'pending'",
-      [token.trim()]
-    );
-    if (!invite) {
-      throw new Error('Convite inválido, revogado ou já utilizado.');
-    }
-
-    const member = await this.addMember({
-      displayName: displayName.trim() || String(invite.target_name ?? 'Novo Membro'),
-      contact,
-      role: String(invite.role) as Role,
-    });
-    this.db.run("UPDATE group_invites SET status = 'accepted' WHERE id = ?", [String(invite.id)]);
-    await this.persist();
-    return member;
   }
 
   async exportSqliteBytes(): Promise<Uint8Array> {
@@ -630,34 +783,26 @@ export class SqliteFormulaRepository implements FormulaRepository {
     }
   }
 
-  async exportJsonSnapshot(): Promise<string> {
-    const [championship, stages, drivers, aliases, sessions, results, members, invites] =
-      await Promise.all([
-        this.getChampionship(),
-        this.listStages(),
-        this.listDrivers(true),
-        this.listAliases(),
-        this.listSessions(),
-        this.listAllResults(),
-        this.listMembers(),
-        this.listInvites(),
-      ]);
+  async exportJsonSnapshot(championshipId: string): Promise<string> {
+    const [championships, stages, drivers, aliases, sessions, results] = await Promise.all([
+      this.listAllChampionships(),
+      this.listStages(championshipId),
+      this.listDrivers(championshipId, true),
+      this.listAliases(championshipId),
+      this.listSessions(championshipId),
+      this.listAllResults(championshipId),
+    ]);
 
     return JSON.stringify(
       {
         exportedAt: new Date().toISOString(),
-        schemaVersion: '001_initial',
-        championship: {
-          ...championship,
-          organizerPinHash: '[REDACTED]',
-        },
+        schemaVersion: '002_multichamp_managers',
+        championship: championships.find((c) => c.id === championshipId) ?? null,
         stages,
         drivers,
         aliases,
         sessions,
         results,
-        members,
-        invites,
       },
       null,
       2

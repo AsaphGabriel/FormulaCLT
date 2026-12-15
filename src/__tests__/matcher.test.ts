@@ -16,23 +16,23 @@ describe('Driver Name Matcher', () => {
   it('vincula automaticamente nomes completos e nomes truncados do LapTime', () => {
     const erick = matchRowToDriver(0, 'Erick Alves De Barros', DRIVERS, []);
     expect(erick.status).toBe('matched_fuzzy');
-    expect(erick.suggestedDriverId).toBe('drv_07'); // ERICK BARROS
+    expect(erick.suggestedDriverId).toBe('drv_07');
 
     const asaph = matchRowToDriver(1, 'Asaph Gabriel Sousa Dos Santos Fel...', DRIVERS, []);
     expect(asaph.status).toBe('matched_fuzzy');
-    expect(asaph.suggestedDriverId).toBe('drv_08'); // ASAPH GABRIEL
+    expect(asaph.suggestedDriverId).toBe('drv_08');
 
     const bolelli = matchRowToDriver(2, 'Pedro Henrique Rocha Bolelli', DRIVERS, []);
     expect(bolelli.status).toBe('matched_fuzzy');
-    expect(bolelli.suggestedDriverId).toBe('drv_03'); // PEDRO BOLELLI
+    expect(bolelli.suggestedDriverId).toBe('drv_03');
 
     const jacques = matchRowToDriver(3, 'Arthur Jacques De Castro', DRIVERS, []);
     expect(jacques.status).toBe('matched_fuzzy');
-    expect(jacques.suggestedDriverId).toBe('drv_09'); // ARTHUR JACQUES
+    expect(jacques.suggestedDriverId).toBe('drv_09');
 
     const ataide = matchRowToDriver(4, 'Arthur Ataide Pereira', DRIVERS, []);
     expect(ataide.status).toBe('matched_fuzzy');
-    expect(ataide.suggestedDriverId).toBe('drv_02'); // ARTHUR ATAIDE
+    expect(ataide.suggestedDriverId).toBe('drv_02');
   });
 
   it('sinaliza ambiguidade obrigatoria para os dois Farids quando nao ha alias salvo', () => {
@@ -53,6 +53,7 @@ describe('Driver Name Matcher', () => {
     const aliases: DriverAlias[] = [
       {
         id: 'ali_1',
+        championshipId: CHAMPIONSHIP_ID,
         driverId: 'drv_11',
         normalizedName: normalizeName('Luis 13ns'),
         rawPdfName: 'Luis 13ns',
