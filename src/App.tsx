@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
   FileUp,
@@ -9,6 +9,7 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
+import { DriverProfileModal } from './components/DriverProfileModal';
 import { ManagerLoginModal } from './components/ManagerLoginModal';
 import { WatchlistBar } from './components/WatchlistBar';
 import type { FormulaRepository } from './domain/repositories';
@@ -33,11 +34,17 @@ import {
   saveWatchlistCodes,
 } from './domain/watchlist';
 import { createFormulaRepository } from './infra/repositoryFactory';
-import { AdminView } from './pages/AdminView';
 import { DriversView } from './pages/DriversView';
-import { ImportPdfView } from './pages/ImportPdfView';
 import { StagesView } from './pages/StagesView';
 import { StandingsView } from './pages/StandingsView';
+
+// M04: Code splitting para reduzir bundle inicial no celular (pdfjs-dist carrega sob demanda)
+const ImportPdfView = lazy(() =>
+  import('./pages/ImportPdfView').then((m) => ({ default: m.ImportPdfView }))
+);
+const AdminView = lazy(() =>
+  import('./pages/AdminView').then((m) => ({ default: m.AdminView }))
+);
 
 type TabId = 'standings' | 'stages' | 'import' | 'drivers' | 'admin';
 
@@ -82,6 +89,7 @@ export function App() {
 
   const [activeTab, setActiveTab] = useState<TabId>('standings');
   const [selectedStageId, setSelectedStageId] = useState<string | null>(null);
+  const [profileDriver, setProfileDriver] = useState<Driver | null>(null);
 
   const activeChampionship = useMemo(
     () =>
@@ -361,11 +369,13 @@ export function App() {
               setSelectedStageId(stageId);
               setActiveTab('stages');
             }}
+            onSelectDriver={(driver) => setProfileDriver(driver)}
           />
         )}
 
         {activeTab === 'stages' && (
           <StagesView
+            championship={activeChampionship}
             stages={stages}
             sessions={sessions}
             drivers={drivers}
@@ -373,6 +383,16 @@ export function App() {
             isOrganizer={canManageCurrent}
             onSelectStage={setSelectedStageId}
             loadSessionResults={(sessionId) => repo.getSessionResults(sessionId)}
+            onUpdateStage={async (stageId, patch) => {
+              if (!sessionToken) return;
+              await repo.updateStage(sessionToken, stageId, patch);
+              await loadChampionshipData(repo, activeChampionship.id);
+            }}
+            onUpdateResultDriver={async (resultId, driverId, saveAlias) => {
+              if (!sessionToken) return;
+              await repo.updateResultDriver(sessionToken, resultId, driverId, saveAlias);
+              await loadChampionshipData(repo, activeChampionship.id);
+            }}
             onDeleteSession={async (sessionId) => {
               if (!sessionToken) return;
               await repo.deleteSession(sessionToken, sessionId);
@@ -416,32 +436,38 @@ export function App() {
 
         {activeTab === 'import' && manager && sessionToken && (
           canManageCurrent ? (
-            <ImportPdfView
-              stages={stages}
-              drivers={drivers}
-              aliases={aliases}
-              checkDuplicateHash={(hash) =>
-                repo.hasSessionWithHash(stages[0]?.id ?? '', hash)
+            <Suspense
+              fallback={
+                <div className="rounded-2xl border border-f1-border bg-f1-surface p-8 text-center text-xs text-f1-muted">
+                  Carregando extrator de PDF LapTime...
+                </div>
               }
-              onCreateQuickDriver={async (officialName) => {
-                const created = await repo.createDriver(
-                  sessionToken,
-                  activeChampionship.id,
-                  officialName,
-                  '#E10600'
-                );
-                await loadChampionshipData(repo, activeChampionship.id);
-                return created;
-              }}
-              onConfirmImport={async (input: {
-                stageId: string;
-                parsed: ParsedLapTimePdf;
-                resolvedRows: ResolvedImportRow[];
-              }) => {
-                await repo.importSession(sessionToken, input);
-                await loadChampionshipData(repo, activeChampionship.id);
-              }}
-            />
+            >
+              <ImportPdfView
+                stages={stages}
+                drivers={drivers}
+                aliases={aliases}
+                checkDuplicateHash={(stageId, hash) => repo.hasSessionWithHash(stageId, hash)}
+                onCreateQuickDriver={async (officialName) => {
+                  const created = await repo.createDriver(
+                    sessionToken,
+                    activeChampionship.id,
+                    officialName,
+                    '#E10600'
+                  );
+                  await loadChampionshipData(repo, activeChampionship.id);
+                  return created;
+                }}
+                onConfirmImport={async (input: {
+                  stageId: string;
+                  parsed: ParsedLapTimePdf;
+                  resolvedRows: ResolvedImportRow[];
+                }) => {
+                  await repo.importSession(sessionToken, input);
+                  await loadChampionshipData(repo, activeChampionship.id);
+                }}
+              />
+            </Suspense>
           ) : (
             <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-6 text-sm text-amber-200">
               Seu usuário (<strong>{manager.username}</strong>) não tem permissão para importar PDFs no campeonato <strong>{activeChampionship.name} ({activeChampionship.code})</strong>.
@@ -450,67 +476,78 @@ export function App() {
         )}
 
         {activeTab === 'admin' && manager && sessionToken && (
-          <AdminView
-            backendMode={repo.backendMode}
-            currentManager={manager}
-            allChampionships={allChampionships}
-            managers={managersList}
-            onCreateChampionship={async (input) => {
-              const created = await repo.createChampionship(sessionToken, input);
-              const nextCodes = saveWatchlistCodes([...watchlistCodes, created.code]);
-              setWatchlistCodes(nextCodes);
-              await refreshWatchlist(repo, nextCodes, created.code);
-              const refreshedWho = await repo.whoamiManager(sessionToken);
-              if (refreshedWho) setManager(refreshedWho);
-            }}
-            onCreateManager={async (input) => {
-              await repo.createManager(sessionToken, input);
-              await refreshManagersIfMaster(repo, sessionToken, manager);
-            }}
-            onUpdateManager={async (input) => {
-              await repo.updateManager(sessionToken, input);
-              await refreshManagersIfMaster(repo, sessionToken, manager);
-            }}
-            onExportJson={async () => {
-              const json = await repo.exportJsonSnapshot(activeChampionship.id);
-              downloadBlob(
-                new Blob([json], { type: 'application/json' }),
-                `${activeChampionship.code.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`
-              );
-            }}
-            onExportSqlite={
-              repo.exportSqliteBytes
-                ? async () => {
-                    const bytes = await repo.exportSqliteBytes!();
-                    const copy = new Uint8Array(bytes.byteLength);
-                    copy.set(bytes);
-                    downloadBlob(
-                      new Blob([copy.buffer], { type: 'application/x-sqlite3' }),
-                      `formulaclt-local-${new Date().toISOString().slice(0, 10)}.sqlite`
-                    );
-                  }
-                : undefined
+          <Suspense
+            fallback={
+              <div className="rounded-2xl border border-f1-border bg-f1-surface p-8 text-center text-xs text-f1-muted">
+                Carregando painel de gestão...
+              </div>
             }
-            onImportSqlite={
-              repo.importSqliteBytes
-                ? async (file) => {
-                    const buf = await file.arrayBuffer();
-                    await repo.importSqliteBytes!(new Uint8Array(buf));
-                    await refreshWatchlist(repo, watchlistCodes);
-                  }
-                : undefined
-            }
-            onResetFactory={
-              repo.resetToFactorySeed
-                ? async () => {
-                    await repo.resetToFactorySeed!();
-                    const nextCodes = saveWatchlistCodes([DEFAULT_CHAMPIONSHIP_CODE]);
-                    setWatchlistCodes(nextCodes);
-                    await refreshWatchlist(repo, nextCodes, DEFAULT_CHAMPIONSHIP_CODE);
-                  }
-                : undefined
-            }
-          />
+          >
+            <AdminView
+              backendMode={repo.backendMode}
+              currentManager={manager}
+              allChampionships={allChampionships}
+              managers={managersList}
+              onCreateChampionship={async (input) => {
+                const created = await repo.createChampionship(sessionToken, input);
+                const nextCodes = saveWatchlistCodes([...watchlistCodes, created.code]);
+                setWatchlistCodes(nextCodes);
+                await refreshWatchlist(repo, nextCodes, created.code);
+                const refreshedWho = await repo.whoamiManager(sessionToken);
+                if (refreshedWho) setManager(refreshedWho);
+              }}
+              onCreateManager={async (input) => {
+                await repo.createManager(sessionToken, input);
+                await refreshManagersIfMaster(repo, sessionToken, manager);
+              }}
+              onUpdateManager={async (input) => {
+                await repo.updateManager(sessionToken, input);
+                await refreshManagersIfMaster(repo, sessionToken, manager);
+              }}
+              onChangeOwnPassword={async (currentPwd, newPwd) => {
+                await repo.changeOwnPassword(sessionToken, currentPwd, newPwd);
+              }}
+              onExportJson={async () => {
+                const json = await repo.exportJsonSnapshot(activeChampionship.id);
+                downloadBlob(
+                  new Blob([json], { type: 'application/json' }),
+                  `${activeChampionship.code.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`
+                );
+              }}
+              onExportSqlite={
+                repo.exportSqliteBytes
+                  ? async () => {
+                      const bytes = await repo.exportSqliteBytes!();
+                      const copy = new Uint8Array(bytes.byteLength);
+                      copy.set(bytes);
+                      downloadBlob(
+                        new Blob([copy.buffer], { type: 'application/x-sqlite3' }),
+                        `formulaclt-local-${new Date().toISOString().slice(0, 10)}.sqlite`
+                      );
+                    }
+                  : undefined
+              }
+              onImportSqlite={
+                repo.importSqliteBytes
+                  ? async (file) => {
+                      const buf = await file.arrayBuffer();
+                      await repo.importSqliteBytes!(new Uint8Array(buf));
+                      await refreshWatchlist(repo, watchlistCodes);
+                    }
+                  : undefined
+              }
+              onResetFactory={
+                repo.resetToFactorySeed
+                  ? async () => {
+                      await repo.resetToFactorySeed!();
+                      const nextCodes = saveWatchlistCodes([DEFAULT_CHAMPIONSHIP_CODE]);
+                      setWatchlistCodes(nextCodes);
+                      await refreshWatchlist(repo, nextCodes, DEFAULT_CHAMPIONSHIP_CODE);
+                    }
+                  : undefined
+              }
+            />
+          </Suspense>
         )}
       </main>
 
@@ -538,6 +575,15 @@ export function App() {
           })}
         </div>
       </nav>
+
+      {/* Modal Perfil do Piloto (M09) */}
+      <DriverProfileModal
+        driver={profileDriver}
+        stages={stages}
+        sessions={sessions}
+        allResults={allResults}
+        onClose={() => setProfileDriver(null)}
+      />
 
       {/* Modal Login Gerenciador */}
       <ManagerLoginModal

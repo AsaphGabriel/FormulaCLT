@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -26,7 +26,7 @@ interface ImportPdfViewProps {
   stages: Stage[];
   drivers: Driver[];
   aliases: DriverAlias[];
-  checkDuplicateHash: (hash: string) => Promise<boolean>;
+  checkDuplicateHash: (stageId: string, hash: string) => Promise<boolean>;
   onCreateQuickDriver: (officialName: string) => Promise<Driver>;
   onConfirmImport: (input: {
     stageId: string;
@@ -62,6 +62,18 @@ export const ImportPdfView: React.FC<ImportPdfViewProps> = ({
 
   const activeDrivers = useMemo(() => drivers.filter((d) => d.active), [drivers]);
 
+  // M01: revalida duplicata sempre que o organizador troca a etapa no dropdown
+  useEffect(() => {
+    if (!parsed || !selectedStageId) return;
+    let cancelled = false;
+    checkDuplicateHash(selectedStageId, parsed.sourcePdfHash).then((dup) => {
+      if (!cancelled) setIsDuplicate(dup);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedStageId, parsed, checkDuplicateHash]);
+
   const handleFileChange = async (file: File | null) => {
     if (!file) return;
     setError(null);
@@ -78,7 +90,7 @@ export const ImportPdfView: React.FC<ImportPdfViewProps> = ({
     try {
       const buffer = await file.arrayBuffer();
       const extracted = await extractLapTimeFromPdfBuffer(buffer, file.name);
-      const duplicate = await checkDuplicateHash(extracted.sourcePdfHash);
+      const duplicate = await checkDuplicateHash(selectedStageId, extracted.sourcePdfHash);
       setIsDuplicate(duplicate);
       setSessionTypeOverride(extracted.sessionType);
 

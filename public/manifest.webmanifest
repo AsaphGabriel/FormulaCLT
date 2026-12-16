@@ -1,0 +1,19 @@
+{
+  "name": "Fórmula CLT — Campeonato de Kart",
+  "short_name": "Fórmula CLT",
+  "description": "Classificação, etapas e cronometragem oficial via PDF LapTime da Fórmula CLT.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090B10",
+  "theme_color": "#090B10",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

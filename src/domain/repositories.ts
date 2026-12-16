@@ -46,6 +46,7 @@ export interface FormulaRepository {
   loginManager(username: string, password: string): Promise<ManagerSession>;
   whoamiManager(token: string): Promise<ManagerProfile | null>;
   logoutManager(token: string): Promise<void>;
+  changeOwnPassword(token: string, currentPassword: string, newPassword: string): Promise<void>;
 
   // Admin Master
   listManagers(token: string): Promise<ManagerProfile[]>;
@@ -60,6 +61,11 @@ export interface FormulaRepository {
 
   // Dados por campeonato
   listStages(championshipId: string): Promise<Stage[]>;
+  updateStage(
+    token: string,
+    stageId: string,
+    patch: { status?: Stage['status']; scheduledDate?: string | null }
+  ): Promise<void>;
   listDrivers(championshipId: string, includeInactive?: boolean): Promise<Driver[]>;
   createDriver(
     token: string,
@@ -88,6 +94,12 @@ export interface FormulaRepository {
   listAllResults(championshipId: string): Promise<SessionResult[]>;
   hasSessionWithHash(stageId: string, pdfHash: string): Promise<boolean>;
   importSession(token: string, input: ImportSessionInput): Promise<Session>;
+  updateResultDriver(
+    token: string,
+    resultId: string,
+    driverId: string | null,
+    saveAlias: boolean
+  ): Promise<void>;
   deleteSession(token: string, sessionId: string): Promise<void>;
 
   // Exportacao / backup (SQLite local opcional)

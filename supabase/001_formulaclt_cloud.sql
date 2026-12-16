@@ -222,8 +222,11 @@ BEGIN
     AND active = true;
 
   IF NOT FOUND OR v_mgr.password_hash <> crypt(p_password, v_mgr.password_hash) THEN
+    PERFORM pg_sleep(0.4);
     RAISE EXCEPTION 'Usuário ou senha inválidos.';
   END IF;
+
+  DELETE FROM public.manager_sessions WHERE expires_at <= now();
 
   v_token := encode(gen_random_bytes(32), 'hex');
   INSERT INTO public.manager_sessions (token, manager_id, expires_at)
@@ -283,6 +286,101 @@ SET search_path = public, extensions
 AS $$
 BEGIN
   DELETE FROM public.manager_sessions WHERE token = p_token;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.change_own_password(
+  p_token TEXT,
+  p_current_password TEXT,
+  p_new_password TEXT
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_mgr public.managers;
+BEGIN
+  v_mgr := public._require_manager(p_token);
+  IF length(trim(p_new_password)) < 6 THEN
+    RAISE EXCEPTION 'A nova senha deve ter pelo menos 6 caracteres.';
+  END IF;
+  IF v_mgr.password_hash <> crypt(p_current_password, v_mgr.password_hash) THEN
+    PERFORM pg_sleep(0.4);
+    RAISE EXCEPTION 'Senha atual incorreta.';
+  END IF;
+  UPDATE public.managers
+  SET password_hash = crypt(p_new_password, gen_salt('bf'))
+  WHERE id = v_mgr.id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.manage_update_stage(
+  p_token TEXT,
+  p_stage_id TEXT,
+  p_status TEXT,
+  p_scheduled_date TEXT
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_champ_id TEXT;
+BEGIN
+  SELECT championship_id INTO v_champ_id FROM public.stages WHERE id = p_stage_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Etapa não encontrada.'; END IF;
+  PERFORM public._assert_can_manage_championship(p_token, v_champ_id);
+
+  UPDATE public.stages
+  SET status = coalesce(p_status, status),
+      scheduled_date = NULLIF(trim(coalesce(p_scheduled_date, '')), '')
+  WHERE id = p_stage_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.manage_update_result_driver(
+  p_token TEXT,
+  p_result_id TEXT,
+  p_driver_id TEXT,
+  p_save_alias BOOLEAN
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_champ_id TEXT;
+  v_raw_name TEXT;
+  v_norm TEXT;
+BEGIN
+  SELECT st.championship_id, r.raw_name INTO v_champ_id, v_raw_name
+  FROM public.session_results r
+  JOIN public.sessions s ON s.id = r.session_id
+  JOIN public.stages st ON st.id = s.stage_id
+  WHERE r.id = p_result_id;
+
+  IF NOT FOUND THEN RAISE EXCEPTION 'Resultado não encontrado.'; END IF;
+  PERFORM public._assert_can_manage_championship(p_token, v_champ_id);
+
+  UPDATE public.session_results
+  SET driver_id = NULLIF(trim(coalesce(p_driver_id, '')), ''),
+      is_official_driver = (NULLIF(trim(coalesce(p_driver_id, '')), '') IS NOT NULL)
+  WHERE id = p_result_id;
+
+  IF coalesce(p_save_alias, false) AND NULLIF(trim(coalesce(p_driver_id, '')), '') IS NOT NULL THEN
+    v_norm := lower(regexp_replace(trim(regexp_replace(v_raw_name, '\.{2,}$', '')), '[^a-zA-Z0-9\s]', ' ', 'g'));
+    v_norm := regexp_replace(v_norm, '\s+', ' ', 'g');
+    IF length(v_norm) > 0 THEN
+      INSERT INTO public.driver_aliases (id, championship_id, driver_id, normalized_name, raw_pdf_name)
+      VALUES ('ali_' || encode(gen_random_bytes(6), 'hex'), v_champ_id, p_driver_id, v_norm, trim(v_raw_name))
+      ON CONFLICT (championship_id, normalized_name)
+      DO UPDATE SET driver_id = EXCLUDED.driver_id, raw_pdf_name = EXCLUDED.raw_pdf_name;
+    END IF;
+  END IF;
 END;
 $$;
 

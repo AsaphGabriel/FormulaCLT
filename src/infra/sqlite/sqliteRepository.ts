@@ -154,6 +154,9 @@ export class SqliteFormulaRepository implements FormulaRepository {
       throw new Error('Usuário ou senha inválidos.');
     }
 
+    // Limpeza automatica de sessoes expiradas (M08)
+    this.db.run('DELETE FROM manager_sessions WHERE expires_at <= ?', [new Date().toISOString()]);
+
     const token = generateSessionToken();
     const now = new Date();
     const expires = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
@@ -175,6 +178,24 @@ export class SqliteFormulaRepository implements FormulaRepository {
 
   async logoutManager(token: string): Promise<void> {
     this.db.run('DELETE FROM manager_sessions WHERE token = ?', [token]);
+    await this.persist();
+  }
+
+  async changeOwnPassword(
+    token: string,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<void> {
+    const mgr = this.requireManager(token);
+    if (newPassword.trim().length < 6) {
+      throw new Error('A nova senha deve ter pelo menos 6 caracteres.');
+    }
+    const row = queryOne(this.db, 'SELECT password_hash FROM managers WHERE id = ?', [mgr.id]);
+    if (!row || !(await verifyPassword(currentPassword, String(row.password_hash)))) {
+      throw new Error('Senha atual incorreta.');
+    }
+    const newHash = await hashPassword(newPassword);
+    this.db.run('UPDATE managers SET password_hash = ? WHERE id = ?', [newHash, mgr.id]);
     await this.persist();
   }
 
@@ -359,6 +380,31 @@ export class SqliteFormulaRepository implements FormulaRepository {
       status: String(r.status) as StageStatus,
       sessionCount: Number(r.session_count ?? 0),
     }));
+  }
+
+  async updateStage(
+    token: string,
+    stageId: string,
+    patch: { status?: StageStatus; scheduledDate?: string | null }
+  ): Promise<void> {
+    const existing = queryOne(this.db, 'SELECT * FROM stages WHERE id = ?', [stageId]);
+    if (!existing) throw new Error('Etapa não encontrada.');
+    this.assertCanManage(token, String(existing.championship_id));
+
+    const nextStatus = patch.status ?? (String(existing.status) as StageStatus);
+    const nextDate =
+      patch.scheduledDate !== undefined
+        ? patch.scheduledDate?.trim() || null
+        : existing.scheduled_date
+        ? String(existing.scheduled_date)
+        : null;
+
+    this.db.run('UPDATE stages SET status = ?, scheduled_date = ? WHERE id = ?', [
+      nextStatus,
+      nextDate,
+      stageId,
+    ]);
+    await this.persist();
   }
 
   async listDrivers(championshipId: string, includeInactive = false): Promise<Driver[]> {
@@ -733,6 +779,64 @@ export class SqliteFormulaRepository implements FormulaRepository {
       importedByUsername: mgr.username,
       importedAt: now,
     };
+  }
+
+  async updateResultDriver(
+    token: string,
+    resultId: string,
+    driverId: string | null,
+    saveAlias: boolean
+  ): Promise<void> {
+    const row = queryOne(
+      this.db,
+      `SELECT r.raw_name, st.championship_id
+       FROM session_results r
+       JOIN sessions s ON s.id = r.session_id
+       JOIN stages st ON st.id = s.stage_id
+       WHERE r.id = ?`,
+      [resultId]
+    );
+    if (!row) throw new Error('Resultado não encontrado.');
+    const championshipId = String(row.championship_id);
+    this.assertCanManage(token, championshipId);
+
+    this.db.run(
+      'UPDATE session_results SET driver_id = ?, is_official_driver = ? WHERE id = ?',
+      [driverId, driverId ? 1 : 0, resultId]
+    );
+
+    if (saveAlias && driverId) {
+      const rawName = String(row.raw_name);
+      const normalized = normalizeName(rawName);
+      if (normalized) {
+        const existingAlias = queryOne(
+          this.db,
+          'SELECT id FROM driver_aliases WHERE championship_id = ? AND normalized_name = ?',
+          [championshipId, normalized]
+        );
+        if (existingAlias) {
+          this.db.run('UPDATE driver_aliases SET driver_id = ?, raw_pdf_name = ? WHERE id = ?', [
+            driverId,
+            rawName.trim(),
+            String(existingAlias.id),
+          ]);
+        } else {
+          this.db.run(
+            `INSERT INTO driver_aliases (id, championship_id, driver_id, normalized_name, raw_pdf_name, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [
+              generateId('ali'),
+              championshipId,
+              driverId,
+              normalized,
+              rawName.trim(),
+              new Date().toISOString(),
+            ]
+          );
+        }
+      }
+    }
+    await this.persist();
   }
 
   async deleteSession(token: string, sessionId: string): Promise<void> {

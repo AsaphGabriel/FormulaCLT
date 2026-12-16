@@ -40,6 +40,7 @@ interface AdminViewProps {
     newPassword?: string;
     championshipIds?: string[];
   }) => Promise<void>;
+  onChangeOwnPassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onExportJson: () => Promise<void>;
   onExportSqlite?: () => Promise<void>;
   onImportSqlite?: (file: File) => Promise<void>;
@@ -54,6 +55,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onCreateChampionship,
   onCreateManager,
   onUpdateManager,
+  onChangeOwnPassword,
   onExportJson,
   onExportSqlite,
   onImportSqlite,
@@ -75,6 +77,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   // Reset de senha rapida
   const [resetPwdMap, setResetPwdMap] = useState<Record<string, string>>({});
+  // M08: troca de propria senha
+  const [ownCurrentPwd, setOwnCurrentPwd] = useState('');
+  const [ownNewPwd, setOwnNewPwd] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -469,6 +474,54 @@ export const AdminView: React.FC<AdminViewProps> = ({
           </section>
         </div>
       )}
+
+      {/* Trocar propria senha (M08 - disponivel para qualquer gerenciador) */}
+      <section className="rounded-2xl border border-f1-border bg-f1-surface p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <KeyRound className="h-4 w-4 text-f1-red" />
+          <h3 className="font-display text-lg font-bold uppercase text-white">
+            Alterar Minha Senha ({currentManager.username})
+          </h3>
+        </div>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError(null);
+            setFeedback(null);
+            try {
+              await onChangeOwnPassword(ownCurrentPwd, ownNewPwd);
+              setOwnCurrentPwd('');
+              setOwnNewPwd('');
+              setFeedback('Sua senha foi alterada com sucesso.');
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Erro ao alterar senha.');
+            }
+          }}
+          className="grid grid-cols-1 gap-3 sm:grid-cols-3"
+        >
+          <input
+            type="password"
+            value={ownCurrentPwd}
+            onChange={(e) => setOwnCurrentPwd(e.target.value)}
+            placeholder="Senha atual"
+            className="rounded-xl border border-f1-border bg-f1-bg px-3.5 py-2 font-mono text-sm text-white focus:border-f1-red focus:outline-none"
+          />
+          <input
+            type="password"
+            value={ownNewPwd}
+            onChange={(e) => setOwnNewPwd(e.target.value)}
+            placeholder="Nova senha (mín. 6)"
+            className="rounded-xl border border-f1-border bg-f1-bg px-3.5 py-2 font-mono text-sm text-white focus:border-f1-red focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={!ownCurrentPwd || ownNewPwd.trim().length < 6}
+            className="rounded-xl bg-f1-red px-4 py-2 text-xs font-semibold uppercase tracking-wider text-white hover:bg-f1-redHover disabled:opacity-50"
+          >
+            Salvar Nova Senha
+          </button>
+        </form>
+      </section>
 
       {/* Backup & Exportacao */}
       <section className="rounded-2xl border border-f1-border bg-f1-surface p-5 space-y-4">

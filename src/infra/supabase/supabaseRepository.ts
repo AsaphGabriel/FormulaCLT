@@ -116,6 +116,19 @@ export class SupabaseFormulaRepository implements FormulaRepository {
     await this.client.rpc('logout_manager', { p_token: token });
   }
 
+  async changeOwnPassword(
+    token: string,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<void> {
+    const { error } = await this.client.rpc('change_own_password', {
+      p_token: token,
+      p_current_password: currentPassword,
+      p_new_password: newPassword,
+    });
+    if (error) throw new Error(error.message);
+  }
+
   async listManagers(token: string): Promise<ManagerProfile[]> {
     const { data, error } = await this.client.rpc('admin_list_managers', { p_token: token });
     if (error) throw new Error(error.message);
@@ -229,6 +242,20 @@ export class SupabaseFormulaRepository implements FormulaRepository {
       status: String(r.status) as StageStatus,
       sessionCount: counts.get(String(r.id)) ?? 0,
     }));
+  }
+
+  async updateStage(
+    token: string,
+    stageId: string,
+    patch: { status?: StageStatus; scheduledDate?: string | null }
+  ): Promise<void> {
+    const { error } = await this.client.rpc('manage_update_stage', {
+      p_token: token,
+      p_stage_id: stageId,
+      p_status: patch.status ?? null,
+      p_scheduled_date: patch.scheduledDate === undefined ? null : patch.scheduledDate,
+    });
+    if (error) throw new Error(error.message);
   }
 
   async listDrivers(championshipId: string, includeInactive = false): Promise<Driver[]> {
@@ -453,6 +480,21 @@ export class SupabaseFormulaRepository implements FormulaRepository {
       importedByUsername: null,
       importedAt: new Date().toISOString(),
     };
+  }
+
+  async updateResultDriver(
+    token: string,
+    resultId: string,
+    driverId: string | null,
+    saveAlias: boolean
+  ): Promise<void> {
+    const { error } = await this.client.rpc('manage_update_result_driver', {
+      p_token: token,
+      p_result_id: resultId,
+      p_driver_id: driverId,
+      p_save_alias: saveAlias,
+    });
+    if (error) throw new Error(error.message);
   }
 
   async deleteSession(token: string, sessionId: string): Promise<void> {

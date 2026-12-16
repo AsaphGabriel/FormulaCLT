@@ -2,37 +2,12 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { normalizeName } from '../../domain/matcher';
 import { sha256Hex } from '../../domain/security';
+import { formatMsToLapTime, parseDurationToMs } from '../../domain/timeFormat';
 import type { ParsedLapTimePdf, ParsedLapTimeRow, SessionType } from '../../domain/types';
 
+export { formatMsToLapTime, parseDurationToMs };
+
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-
-export function parseDurationToMs(raw: string | null | undefined): number | null {
-  if (!raw) return null;
-  const cleaned = raw.trim();
-  if (!cleaned || cleaned === '---' || cleaned.toLowerCase().includes('lap')) return null;
-
-  // Suporta HH:MM:SS.mmm ou MM:SS.mmm ou M:SS.mmm
-  const match = cleaned.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})\.(\d{1,3})$/);
-  if (!match) return null;
-
-  const hours = match[1] ? Number.parseInt(match[1], 10) : 0;
-  const minutes = Number.parseInt(match[2], 10);
-  const seconds = Number.parseInt(match[3], 10);
-  const millis = Number.parseInt(match[4].padEnd(3, '0'), 10);
-
-  return ((hours * 60 + minutes) * 60 + seconds) * 1000 + millis;
-}
-
-export function formatMsToLapTime(ms: number | null | undefined): string {
-  if (ms === null || ms === undefined || Number.isNaN(ms)) return '—';
-  const totalSeconds = Math.floor(ms / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  const millis = ms % 1000;
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(
-    millis
-  ).padStart(3, '0')}`;
-}
 
 function parseBrazilianDecimal(raw: string): number | null {
   const normalized = raw.replace(',', '.').trim();

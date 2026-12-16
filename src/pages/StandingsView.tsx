@@ -1,7 +1,8 @@
 import React from 'react';
-import { Calendar, CheckCircle2, Clock, Flag, Info, Trophy, Users, Zap } from 'lucide-react';
-import type { Championship, DriverStanding, Stage } from '../domain/types';
-import { formatMsToLapTime } from '../services/pdf/laptimeParser';
+import { Calendar, CheckCircle2, Clock, Download, Flag, Info, Trophy, Users, Zap } from 'lucide-react';
+import type { Championship, Driver, DriverStanding, Stage } from '../domain/types';
+import { formatMsToLapTime } from '../domain/timeFormat';
+import { downloadStandingsCardPng } from '../services/shareCard';
 
 interface StandingsViewProps {
   championship: Championship;
@@ -9,6 +10,7 @@ interface StandingsViewProps {
   stages: Stage[];
   totalSessions: number;
   onSelectStage: (stageId: string) => void;
+  onSelectDriver: (driver: Driver) => void;
 }
 
 export const StandingsView: React.FC<StandingsViewProps> = ({
@@ -17,6 +19,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
   stages,
   totalSessions,
   onSelectStage,
+  onSelectDriver,
 }) => {
   const completedStages = stages.filter((s) => s.status === 'completed').length;
 
@@ -91,13 +94,24 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Tabela de Classificacao */}
         <div className="rounded-2xl border border-f1-border bg-f1-surface lg:col-span-8">
-          <div className="flex items-center justify-between border-b border-f1-border px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-f1-border px-5 py-4">
             <h2 className="font-display text-xl font-bold italic uppercase tracking-wide text-white">
               Classificação do Campeonato
             </h2>
-            <span className="rounded-md bg-f1-card px-2.5 py-1 text-xs font-medium text-f1-muted">
-              Temporada {championship.seasonYear}
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => downloadStandingsCardPng(championship, standings, stages)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-f1-border bg-f1-card px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-f1-red hover:text-white"
+                title="Baixar imagem pronta para WhatsApp"
+              >
+                <Download className="h-3.5 w-3.5 text-f1-red" />
+                <span>Card PNG</span>
+              </button>
+              <span className="rounded-md bg-f1-card px-2.5 py-1 text-xs font-medium text-f1-muted">
+                {championship.seasonYear}
+              </span>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -116,7 +130,9 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
                 {standings.map((item) => (
                   <tr
                     key={item.driver.id}
-                    className="transition hover:bg-f1-card/70"
+                    onClick={() => onSelectDriver(item.driver)}
+                    className="cursor-pointer transition hover:bg-f1-card/70"
+                    title="Toque para ver telemetria e histórico do piloto"
                   >
                     <td className="px-4 py-3.5 font-display text-lg font-bold tabular-nums text-slate-300">
                       {item.rank}º

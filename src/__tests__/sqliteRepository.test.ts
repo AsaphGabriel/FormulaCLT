@@ -124,6 +124,27 @@ describe('SqliteFormulaRepository v2 (Multi-Campeonato, Gerenciadores e Watchlis
     // Piloto com corrida nao pode ser excluido
     await expect(repo.deleteDriver(master.token, 'drv_11')).rejects.toThrow(/já possui corridas/i);
 
+    // M02: corrigir vinculo pos-importacao + salvar alias
+    const sessions = await repo.listSessions(CHAMPIONSHIP_ID, stages[0].id);
+    const resList = await repo.getSessionResults(sessions[0].id);
+    await repo.updateResultDriver(master.token, resList[0].id, 'drv_08', true);
+    const updatedRes = await repo.getSessionResults(sessions[0].id);
+    expect(updatedRes[0].driverId).toBe('drv_08');
+
+    // M03: atualizar data/status da etapa
+    await repo.updateStage(master.token, stages[1].id, {
+      scheduledDate: '15/02 · Pista 01',
+      status: 'cancelled',
+    });
+    const stagesAfter = await repo.listStages(CHAMPIONSHIP_ID);
+    expect(stagesAfter[1].scheduledDate).toBe('15/02 · Pista 01');
+    expect(stagesAfter[1].status).toBe('cancelled');
+
+    // M08: troca de propria senha
+    await repo.changeOwnPassword(master.token, 'master123', 'novaSenha456');
+    const relogin = await repo.loginManager('asaph', 'novaSenha456');
+    expect(relogin.manager.username).toBe('asaph');
+
     // Duplicata bloqueada
     await expect(
       repo.importSession(master.token, {
