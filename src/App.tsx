@@ -671,9 +671,11 @@ export function App() {
         </div>
       </nav>
 
-      {/* Modal Perfil do Piloto (M09) */}
+      {/* Modal Perfil do Piloto (M09 + Upload de foto pelo proprio piloto) */}
       <DriverProfileModal
-        driver={profileDriver}
+        driver={
+          profileDriver ? drivers.find((d) => d.id === profileDriver.id) ?? profileDriver : null
+        }
         team={
           profileDriver?.teamId
             ? teams.find((t) => t.id === profileDriver.teamId) ?? null
@@ -682,6 +684,10 @@ export function App() {
         stages={stages}
         sessions={sessions}
         allResults={allResults}
+        onUploadPhoto={async (driverId, photoDataUrl) => {
+          await repo.uploadPublicDriverPhoto(driverId, voterKey, photoDataUrl);
+          await loadChampionshipData(repo, activeChampionship.id);
+        }}
         onClose={() => setProfileDriver(null)}
       />
 

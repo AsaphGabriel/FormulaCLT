@@ -390,6 +390,19 @@ export class SupabaseFormulaRepository implements FormulaRepository {
     if (error) throw new Error(error.message);
   }
 
+  async uploadPublicDriverPhoto(
+    driverId: string,
+    voterKey: string,
+    photoDataUrl: string
+  ): Promise<void> {
+    const { error } = await this.client.rpc('public_update_driver_photo', {
+      p_driver_id: driverId,
+      p_voter_key: voterKey,
+      p_photo_url: photoDataUrl,
+    });
+    if (error) throw new Error(error.message);
+  }
+
   async deleteDriver(token: string, driverId: string): Promise<void> {
     const { error } = await this.client.rpc('manage_delete_driver', {
       p_token: token,

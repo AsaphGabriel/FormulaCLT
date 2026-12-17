@@ -1,4 +1,5 @@
 import initSqlJs, { type Database, type SqlJsStatic, type SqlValue } from 'sql.js';
+import { isValidRasterDataUrl } from '../../domain/imageUtils';
 import { normalizeName } from '../../domain/matcher';
 import type {
   CreateChampionshipInput,
@@ -578,6 +579,43 @@ export class SqliteFormulaRepository implements FormulaRepository {
        WHERE id = ?`,
       [officialName, accentColor, driverNumber, photoUrl, teamId, active, driverId]
     );
+    await this.persist();
+  }
+
+  async uploadPublicDriverPhoto(
+    driverId: string,
+    voterKey: string,
+    photoDataUrl: string
+  ): Promise<void> {
+    if (!isValidRasterDataUrl(photoDataUrl)) {
+      throw new Error('Imagem inválida ou acima do limite permitido (PNG/JPG/WEBP até 120 KB comprimida).');
+    }
+    const existing = queryOne(this.db, 'SELECT id FROM drivers WHERE id = ? AND active = 1', [
+      driverId,
+    ]);
+    if (!existing) throw new Error('Piloto não encontrado ou inativo.');
+
+    const rate = queryOne(
+      this.db,
+      'SELECT last_upload_at FROM driver_photo_rate_limits WHERE voter_key = ?',
+      [voterKey]
+    );
+    const now = Date.now();
+    if (rate?.last_upload_at) {
+      const diffMs = now - new Date(String(rate.last_upload_at)).getTime();
+      if (diffMs < 60_000) {
+        const waitSec = Math.ceil((60_000 - diffMs) / 1000);
+        throw new Error(`Aguarde ${waitSec}s antes de enviar outra foto.`);
+      }
+    }
+
+    const nowIso = new Date(now).toISOString();
+    this.db.run(
+      `INSERT INTO driver_photo_rate_limits (voter_key, last_upload_at) VALUES (?, ?)
+       ON CONFLICT(voter_key) DO UPDATE SET last_upload_at = excluded.last_upload_at`,
+      [voterKey, nowIso]
+    );
+    this.db.run('UPDATE drivers SET photo_url = ? WHERE id = ?', [photoDataUrl.trim(), driverId]);
     await this.persist();
   }
 

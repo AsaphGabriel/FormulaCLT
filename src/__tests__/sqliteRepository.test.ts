@@ -212,5 +212,26 @@ describe('SqliteFormulaRepository v2 (Multi-Campeonato, Gerenciadores e Watchlis
     // Moderacao por gerenciador remove o comentario
     await repo.deleteFanComment(master.token, comment.id);
     expect(await repo.listFanComments(CHAMPIONSHIP_ID)).toHaveLength(0);
+
+    // Upload livre de foto pelo proprio piloto: rejeita SVG/payload invalido, aceita WebP e aplica cooldown 60s
+    await expect(
+      repo.uploadPublicDriverPhoto('drv_01', 'voter-photo-1', 'data:image/svg+xml;base64,PHN2Zy8+')
+    ).rejects.toThrow(/inválida/i);
+
+    await repo.uploadPublicDriverPhoto(
+      'drv_01',
+      'voter-photo-1',
+      'data:image/webp;base64,UklGRh4AAABXRUJQ'
+    );
+    const updatedDrv = (await repo.listDrivers(CHAMPIONSHIP_ID)).find((d) => d.id === 'drv_01');
+    expect(updatedDrv?.photoUrl).toBe('data:image/webp;base64,UklGRh4AAABXRUJQ');
+
+    await expect(
+      repo.uploadPublicDriverPhoto(
+        'drv_01',
+        'voter-photo-1',
+        'data:image/webp;base64,UklGRh4AAABXRUJQ'
+      )
+    ).rejects.toThrow(/Aguarde/i);
   });
 });

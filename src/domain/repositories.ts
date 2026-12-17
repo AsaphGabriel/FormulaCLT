@@ -106,6 +106,7 @@ export interface FormulaRepository {
     extra?: { driverNumber?: number | null; photoUrl?: string | null; teamId?: string | null }
   ): Promise<Driver>;
   updateDriver(token: string, driverId: string, patch: DriverPatch): Promise<void>;
+  uploadPublicDriverPhoto(driverId: string, voterKey: string, photoDataUrl: string): Promise<void>;
   deleteDriver(token: string, driverId: string): Promise<void>;
 
   listAliases(championshipId: string): Promise<DriverAlias[]>;

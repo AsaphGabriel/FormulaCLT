@@ -155,6 +155,11 @@ CREATE TABLE IF NOT EXISTS fan_comment_rate_limits (
   last_comment_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS driver_photo_rate_limits (
+  voter_key TEXT PRIMARY KEY,
+  last_upload_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_teams_champ ON teams(championship_id);
 CREATE INDEX IF NOT EXISTS idx_fan_votes_driver ON fan_votes(driver_id, reaction);
 CREATE INDEX IF NOT EXISTS idx_fan_comments_champ ON fan_comments(championship_id, created_at);
@@ -177,6 +182,7 @@ DROP INDEX IF EXISTS idx_sessions_stage;
 DROP INDEX IF EXISTS idx_aliases_champ;
 DROP INDEX IF EXISTS idx_drivers_champ;
 DROP INDEX IF EXISTS idx_stages_champ;
+DROP TABLE IF EXISTS driver_photo_rate_limits;
 DROP TABLE IF EXISTS fan_comment_rate_limits;
 DROP TABLE IF EXISTS fan_comments;
 DROP TABLE IF EXISTS fan_votes;

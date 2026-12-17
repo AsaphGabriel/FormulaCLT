@@ -1,6 +1,6 @@
-import React from 'react';
-import { Award, Gauge, Hash, Timer, Trophy, X, Zap } from 'lucide-react';
-import { getDriverInitials, sanitizeImageUrl } from '../domain/imageUtils';
+import React, { useState } from 'react';
+import { Award, Camera, CheckCircle2, Gauge, Hash, Timer, Trophy, X, Zap } from 'lucide-react';
+import { compressImageToDataUrl, getDriverInitials, sanitizeImageUrl } from '../domain/imageUtils';
 import { formatMsToLapTime } from '../domain/timeFormat';
 import type { Driver, Session, SessionResult, Stage, Team } from '../domain/types';
 
@@ -10,6 +10,7 @@ interface DriverProfileModalProps {
   stages: Stage[];
   sessions: Session[];
   allResults: SessionResult[];
+  onUploadPhoto: (driverId: string, photoDataUrl: string) => Promise<void>;
   onClose: () => void;
 }
 
@@ -19,9 +20,32 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
   stages,
   sessions,
   allResults,
+  onUploadPhoto,
   onClose,
 }) => {
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadOk, setUploadOk] = useState(false);
+
   if (!driver) return null;
+
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadError(null);
+    setUploadOk(false);
+    setUploading(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 256, 0.82);
+      await onUploadPhoto(driver.id, dataUrl);
+      setUploadOk(true);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Não foi possível atualizar a foto.');
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const sessionMap = new Map(sessions.map((s) => [s.id, s]));
   const stageMap = new Map(stages.map((st) => [st.id, st]));
@@ -113,6 +137,42 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {/* Upload livre de foto pelo proprio piloto */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-f1-border bg-f1-bg/60 px-4 py-3">
+          <div>
+            <div className="text-xs font-semibold text-white">Foto de Perfil do Piloto</div>
+            <div className="text-[11px] text-f1-muted">
+              PNG, JPG ou WEBP · máx. 2 MB (comprimida automaticamente · cooldown 60s)
+            </div>
+          </div>
+          <label
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border border-f1-border bg-f1-card px-3.5 py-2 text-xs font-semibold text-white transition hover:border-f1-red ${
+              uploading ? 'pointer-events-none opacity-60' : ''
+            }`}
+          >
+            <Camera className="h-3.5 w-3.5 text-f1-red" />
+            <span>{uploading ? 'Enviando...' : driver.photoUrl ? 'Trocar Foto' : 'Enviar Foto'}</span>
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={handlePhotoSelect}
+            />
+          </label>
+        </div>
+
+        {uploadError && (
+          <div className="mt-3 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+            {uploadError}
+          </div>
+        )}
+        {uploadOk && (
+          <div className="mt-3 flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Foto de perfil atualizada com sucesso!</span>
+          </div>
+        )}
 
         {/* KPIs */}
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
