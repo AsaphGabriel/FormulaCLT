@@ -52,3 +52,16 @@ export function getDriverInitials(name: string): string {
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
+
+/**
+ * Sanitiza URLs de imagem contra esquemas perigosos (javascript:, data:text/html, data:image/svg+xml).
+ * Permite apenas caminhos relativos ./teams/..., HTTPS e Data URLs rasterizados (webp/jpeg/png).
+ */
+export function sanitizeImageUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  if (/^\.\/teams\/[a-z0-9_-]+\.svg$/i.test(trimmed)) return trimmed;
+  if (/^https:\/\//i.test(trimmed)) return trimmed;
+  if (/^data:image\/(webp|jpeg|jpg|png);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) return trimmed;
+  return null;
+}

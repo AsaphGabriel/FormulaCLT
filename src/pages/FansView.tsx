@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Flame, Heart, MessageSquare, Send, Star, Trash2 } from 'lucide-react';
-import { getDriverInitials } from '../domain/imageUtils';
+import { Heart, MessageSquare, Send, Star, Trash2 } from 'lucide-react';
+import { ChampagneIcon } from '../components/MotorsportIcons';
+import { getDriverInitials, sanitizeImageUrl } from '../domain/imageUtils';
 import type {
   Driver,
   FanComment,
@@ -113,7 +114,7 @@ export const FansView: React.FC<FansViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-f1-red">
-              <Flame className="h-4 w-4" />
+              <ChampagneIcon className="h-4 w-4" />
               Arquibancada & Engajamento
             </div>
             <h2 className="font-display text-3xl font-extrabold italic uppercase text-white">
@@ -164,9 +165,9 @@ export const FansView: React.FC<FansViewProps> = ({
                   <span className="font-display text-lg font-bold text-f1-muted">
                     {idx + 1}º
                   </span>
-                  {driver.photoUrl ? (
+                  {sanitizeImageUrl(driver.photoUrl) ? (
                     <img
-                      src={driver.photoUrl}
+                      src={sanitizeImageUrl(driver.photoUrl)!}
                       alt={driver.officialName}
                       className="h-10 w-10 shrink-0 rounded-full border border-f1-border object-cover"
                     />

@@ -9,11 +9,11 @@ import {
   Shield,
   Tag,
   Trash2,
-  Users,
   X,
 } from 'lucide-react';
 import { ColorWheelPicker } from '../components/ColorWheelPicker';
-import { compressImageToDataUrl, getDriverInitials } from '../domain/imageUtils';
+import { SteeringWheelIcon } from '../components/MotorsportIcons';
+import { compressImageToDataUrl, getDriverInitials, sanitizeImageUrl } from '../domain/imageUtils';
 import type { DriverPatch, TeamPatch } from '../domain/repositories';
 import type { Driver, DriverAlias, Team } from '../domain/types';
 
@@ -231,7 +231,7 @@ export const DriversView: React.FC<DriversViewProps> = ({
               : 'border border-f1-border bg-f1-surface text-slate-300 hover:bg-f1-card'
           }`}
         >
-          <Users className="h-4 w-4" />
+          <SteeringWheelIcon className="h-4 w-4" />
           Pilotos ({activeDrivers.length})
         </button>
         <button
@@ -331,14 +331,15 @@ export const DriversView: React.FC<DriversViewProps> = ({
                 Nenhuma escuderia criada ainda. Crie escuderias acima e vincule pilotos para ativar o campeonato de Construtores.
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 {teams.map((team) => {
                   const members = activeDrivers.filter((d) => d.teamId === team.id);
                   const isEditing = editingTeamId === team.id;
+                  const safeLogo = sanitizeImageUrl(team.logoUrl);
                   return (
                     <div
                       key={team.id}
-                      className="rounded-xl border border-f1-border bg-f1-bg/70 p-4"
+                      className="hud-card rounded-2xl border border-f1-border bg-f1-bg/75 p-5"
                     >
                       {isEditing ? (
                         <div className="space-y-3">
@@ -398,28 +399,28 @@ export const DriversView: React.FC<DriversViewProps> = ({
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-3">
                               <span
-                                className="inline-block h-8 w-1.5 -skew-x-12 rounded-sm shrink-0"
+                                className="inline-block h-12 w-2 -skew-x-12 rounded-sm shrink-0"
                                 style={{ backgroundColor: team.accentColor }}
                               />
-                              {team.logoUrl ? (
+                              {safeLogo ? (
                                 <img
-                                  src={team.logoUrl}
+                                  src={safeLogo}
                                   alt={team.name}
-                                  className="h-10 w-10 rounded-lg border border-f1-border bg-f1-surface object-contain p-0.5"
+                                  className="h-14 w-14 shrink-0 rounded-xl object-contain"
                                 />
                               ) : (
                                 <div
-                                  className="flex h-10 w-10 items-center justify-center rounded-lg border bg-f1-card font-display text-xs font-bold text-white"
+                                  className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border bg-f1-card font-display text-base font-bold text-white"
                                   style={{ borderColor: team.accentColor }}
                                 >
                                   {getDriverInitials(team.name)}
                                 </div>
                               )}
                               <div>
-                                <div className="font-display text-lg font-bold italic uppercase text-white">
+                                <div className="font-display text-2xl font-extrabold italic uppercase text-white">
                                   {team.name}
                                 </div>
-                                <div className="text-[11px] text-f1-muted">
+                                <div className="text-xs text-f1-muted">
                                   {members.length} piloto(s) vinculado(s)
                                 </div>
                               </div>
@@ -479,7 +480,7 @@ export const DriversView: React.FC<DriversViewProps> = ({
                 className="rounded-2xl border border-f1-border bg-f1-surface p-5 space-y-4"
               >
                 <div className="flex items-center gap-2">
-                  <Users className="h-4 w-4 text-f1-red" />
+                  <SteeringWheelIcon className="h-4 w-4 text-f1-red" />
                   <h3 className="font-display text-lg font-bold uppercase text-white">
                     Cadastrar Novo Piloto Oficial
                   </h3>
@@ -650,18 +651,19 @@ export const DriversView: React.FC<DriversViewProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {visibleDrivers.map((driver, idx) => {
                 const drvAliases = aliasesByDriver.get(driver.id) ?? [];
                 const team = driver.teamId ? teamMap.get(driver.teamId) : null;
                 const isEditing = editingDriverId === driver.id;
+                const safePhoto = sanitizeImageUrl(driver.photoUrl);
 
                 return (
                   <div
                     key={driver.id}
-                    className={`rounded-xl border p-4 transition ${
+                    className={`hud-card rounded-2xl border p-5 transition ${
                       driver.active
-                        ? 'border-f1-border bg-f1-bg/70'
+                        ? 'border-f1-border bg-f1-bg/75'
                         : 'border-f1-border/50 bg-f1-bg/30 opacity-65'
                     }`}
                   >
@@ -761,34 +763,34 @@ export const DriversView: React.FC<DriversViewProps> = ({
                     ) : (
                       <>
                         <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex items-center gap-3.5 min-w-0">
                             <span
-                              className="inline-block h-8 w-1.5 -skew-x-12 rounded-sm shrink-0"
+                              className="inline-block h-12 w-2 -skew-x-12 rounded-sm shrink-0"
                               style={{ backgroundColor: driver.accentColor }}
                             />
-                            {driver.photoUrl ? (
+                            {safePhoto ? (
                               <img
-                                src={driver.photoUrl}
+                                src={safePhoto}
                                 alt={driver.officialName}
-                                className="h-10 w-10 shrink-0 rounded-full border border-f1-border object-cover"
+                                className="h-14 w-14 shrink-0 rounded-full border-2 border-f1-border object-cover"
                               />
                             ) : (
                               <div
-                                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border bg-f1-card font-display text-xs font-bold text-white"
+                                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 bg-f1-card font-display text-base font-bold text-white"
                                 style={{ borderColor: driver.accentColor }}
                               >
                                 {getDriverInitials(driver.officialName)}
                               </div>
                             )}
                             <div className="min-w-0">
-                              <div className="text-[10px] font-mono uppercase text-f1-muted">
+                              <div className="text-xs font-mono uppercase text-f1-muted">
                                 {driver.driverNumber !== null
                                   ? `#${driver.driverNumber}`
                                   : `Piloto #${String(idx + 1).padStart(2, '0')}`}
                                 {team ? ` · ${team.name}` : ''}
                                 {!driver.active && ' · INATIVO'}
                               </div>
-                              <div className="truncate font-display text-lg font-bold italic uppercase text-white">
+                              <div className="truncate font-display text-xl font-extrabold italic uppercase text-white">
                                 {driver.officialName}
                               </div>
                             </div>

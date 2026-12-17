@@ -1,6 +1,6 @@
 import React from 'react';
 import { Award, Gauge, Hash, Timer, Trophy, X, Zap } from 'lucide-react';
-import { getDriverInitials } from '../domain/imageUtils';
+import { getDriverInitials, sanitizeImageUrl } from '../domain/imageUtils';
 import { formatMsToLapTime } from '../domain/timeFormat';
 import type { Driver, Session, SessionResult, Stage, Team } from '../domain/types';
 
@@ -68,9 +68,9 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
               className="inline-block h-12 w-2 -skew-x-12 rounded-sm shrink-0"
               style={{ backgroundColor: driver.accentColor }}
             />
-            {driver.photoUrl ? (
+            {sanitizeImageUrl(driver.photoUrl) ? (
               <img
-                src={driver.photoUrl}
+                src={sanitizeImageUrl(driver.photoUrl)!}
                 alt={driver.officialName}
                 className="h-14 w-14 shrink-0 rounded-full border-2 border-f1-border object-cover"
               />

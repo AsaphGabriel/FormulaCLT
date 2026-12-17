@@ -6,14 +6,13 @@ import {
   Clock,
   Download,
   Flag,
-  Flame,
   Gauge,
   Info,
   Shield,
-  Users,
   Zap,
 } from 'lucide-react';
-import { getDriverInitials } from '../domain/imageUtils';
+import { ChampagneIcon, SteeringWheelIcon } from '../components/MotorsportIcons';
+import { getDriverInitials, sanitizeImageUrl } from '../domain/imageUtils';
 import { formatMsToLapTime } from '../domain/timeFormat';
 import type {
   Championship,
@@ -91,7 +90,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
               onClick={() => onNavigateTab('fans')}
               className="inline-flex items-center gap-2 rounded-xl bg-f1-red px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-lg shadow-f1-red/20 transition hover:bg-f1-redHover"
             >
-              <Flame className="h-4 w-4" />
+              <ChampagneIcon className="h-4 w-4" />
               <span>Abrir Torcida</span>
             </button>
             <button
@@ -151,7 +150,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
         >
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-f1-muted">
             <span className="inline-flex items-center gap-1.5">
-              <Users className="h-3.5 w-3.5 text-f1-red" />
+              <SteeringWheelIcon className="h-3.5 w-3.5 text-f1-red" />
               Grid Oficial
             </span>
             <ArrowUpRight className="h-4 w-4 text-slate-500 transition group-hover:text-f1-red" />
@@ -191,7 +190,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
         >
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-f1-muted">
             <span className="inline-flex items-center gap-1.5">
-              <Flame className="h-3.5 w-3.5 text-amber-400" />
+              <ChampagneIcon className="h-3.5 w-3.5 text-amber-400" />
               Piloto da Galera
             </span>
             <ArrowUpRight className="h-4 w-4 text-slate-500 transition group-hover:text-f1-red" />
@@ -287,15 +286,15 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
                             style={{ backgroundColor: item.driver.accentColor }}
                             aria-hidden="true"
                           />
-                          {item.driver.photoUrl ? (
+                          {sanitizeImageUrl(item.driver.photoUrl) ? (
                             <img
-                              src={item.driver.photoUrl}
+                              src={sanitizeImageUrl(item.driver.photoUrl)!}
                               alt={item.driver.officialName}
-                              className="h-9 w-9 shrink-0 rounded-full border border-f1-border object-cover"
+                              className="h-10 w-10 shrink-0 rounded-full border border-f1-border object-cover"
                             />
                           ) : (
                             <div
-                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-f1-border bg-f1-card font-display text-xs font-bold text-white"
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-f1-border bg-f1-card font-display text-xs font-bold text-white"
                               style={{ borderColor: `${item.driver.accentColor}66` }}
                             >
                               {getDriverInitials(item.driver.officialName)}
@@ -380,15 +379,15 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
                             className="inline-block h-7 w-1.5 -skew-x-12 rounded-sm shrink-0"
                             style={{ backgroundColor: ts.team.accentColor }}
                           />
-                          {ts.team.logoUrl ? (
+                          {sanitizeImageUrl(ts.team.logoUrl) ? (
                             <img
-                              src={ts.team.logoUrl}
+                              src={sanitizeImageUrl(ts.team.logoUrl)!}
                               alt={ts.team.name}
-                              className="h-9 w-9 shrink-0 rounded-lg border border-f1-border bg-white/95 object-contain p-0.5"
+                              className="h-10 w-10 shrink-0 rounded-xl object-contain"
                             />
                           ) : (
                             <div
-                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-f1-border bg-f1-card font-display text-xs font-bold text-white"
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-f1-border bg-f1-card font-display text-xs font-bold text-white"
                               style={{ borderColor: `${ts.team.accentColor}66` }}
                             >
                               {getDriverInitials(ts.team.name)}

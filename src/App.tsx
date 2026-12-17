@@ -3,15 +3,14 @@ import {
   Calendar,
   FileUp,
   Flag,
-  Heart,
   Lock,
   LogOut,
   ShieldCheck,
   Trophy,
-  Users,
 } from 'lucide-react';
 import { DriverProfileModal } from './components/DriverProfileModal';
 import { ManagerLoginModal } from './components/ManagerLoginModal';
+import { ChampagneIcon, SteeringWheelIcon } from './components/MotorsportIcons';
 import { WatchlistBar } from './components/WatchlistBar';
 import type { FormulaRepository } from './domain/repositories';
 import { defaultScoringEngine } from './domain/scoring';
@@ -303,15 +302,16 @@ export function App() {
   const navItems: Array<{
     id: TabId;
     label: string;
+    mobileLabel: string;
     icon: React.ReactNode;
     managerOnly?: boolean;
   }> = [
-    { id: 'standings', label: 'Classificação', icon: <Trophy className="h-4 w-4" /> },
-    { id: 'stages', label: 'Etapas', icon: <Calendar className="h-4 w-4" /> },
-    { id: 'drivers', label: 'Pilotos', icon: <Users className="h-4 w-4" /> },
-    { id: 'fans', label: 'Torcida', icon: <Heart className="h-4 w-4" /> },
-    { id: 'import', label: 'Importar PDF', icon: <FileUp className="h-4 w-4" />, managerOnly: true },
-    { id: 'admin', label: 'Gestão', icon: <ShieldCheck className="h-4 w-4" />, managerOnly: true },
+    { id: 'standings', label: 'Classificação', mobileLabel: 'Tabela', icon: <Trophy className="h-4 w-4" /> },
+    { id: 'stages', label: 'Etapas', mobileLabel: 'Etapas', icon: <Calendar className="h-4 w-4" /> },
+    { id: 'drivers', label: 'Pilotos', mobileLabel: 'Pilotos', icon: <SteeringWheelIcon className="h-4 w-4" /> },
+    { id: 'fans', label: 'Torcida', mobileLabel: 'Torcida', icon: <ChampagneIcon className="h-4 w-4" /> },
+    { id: 'import', label: 'Importar PDF', mobileLabel: 'PDF', icon: <FileUp className="h-4 w-4" />, managerOnly: true },
+    { id: 'admin', label: 'Gestão', mobileLabel: 'Gestão', icon: <ShieldCheck className="h-4 w-4" />, managerOnly: true },
   ];
 
   return (
@@ -651,7 +651,7 @@ export function App() {
         className="fixed bottom-0 left-0 right-0 z-30 border-t border-f1-border bg-f1-surface/95 backdrop-blur-md md:hidden"
         aria-label="Navegação mobile"
       >
-        <div className="grid grid-cols-6">
+        <div className="grid grid-cols-6 px-1">
           {navItems.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -659,12 +659,12 @@ export function App() {
                 key={item.id}
                 type="button"
                 onClick={() => handleTabChange(item.id)}
-                className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-semibold uppercase tracking-wide transition ${
+                className={`flex flex-col items-center justify-center gap-1 px-0.5 py-2.5 text-[10px] font-semibold uppercase leading-tight tracking-tight transition ${
                   active ? 'text-f1-red' : 'text-f1-muted'
                 }`}
               >
                 {item.icon}
-                <span className="truncate">{item.label.split(' ')[0]}</span>
+                <span className="max-w-full truncate">{item.mobileLabel}</span>
               </button>
             );
           })}
