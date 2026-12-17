@@ -3,8 +3,10 @@ import { normalizeName } from '../../domain/matcher';
 import type {
   CreateChampionshipInput,
   CreateManagerInput,
+  DriverPatch,
   FormulaRepository,
   ImportSessionInput,
+  TeamPatch,
   UpdateManagerInput,
 } from '../../domain/repositories';
 import {
@@ -17,12 +19,16 @@ import type {
   Championship,
   Driver,
   DriverAlias,
+  FanComment,
+  FanReaction,
+  FanStats,
   ManagerProfile,
   ManagerSession,
   Session,
   SessionResult,
   Stage,
   StageStatus,
+  Team,
 } from '../../domain/types';
 import { normalizeChampionshipCode } from '../../domain/watchlist';
 import {
@@ -407,6 +413,81 @@ export class SqliteFormulaRepository implements FormulaRepository {
     await this.persist();
   }
 
+  async listTeams(championshipId: string): Promise<Team[]> {
+    const rows = queryAll(
+      this.db,
+      'SELECT * FROM teams WHERE championship_id = ? ORDER BY name ASC',
+      [championshipId]
+    );
+    return rows.map((r) => ({
+      id: String(r.id),
+      championshipId: String(r.championship_id),
+      name: String(r.name),
+      accentColor: String(r.accent_color),
+      logoUrl: r.logo_url ? String(r.logo_url) : null,
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async createTeam(
+    token: string,
+    championshipId: string,
+    input: { name: string; accentColor: string; logoUrl?: string | null }
+  ): Promise<Team> {
+    this.assertCanManage(token, championshipId);
+    const cleanName = input.name.trim().toUpperCase();
+    if (!cleanName) throw new Error('Informe o nome da escuderia.');
+    const id = generateId('tm');
+    const now = new Date().toISOString();
+    this.db.run(
+      `INSERT INTO teams (id, championship_id, name, accent_color, logo_url, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [id, championshipId, cleanName, input.accentColor, input.logoUrl ?? null, now]
+    );
+    await this.persist();
+    return {
+      id,
+      championshipId,
+      name: cleanName,
+      accentColor: input.accentColor,
+      logoUrl: input.logoUrl ?? null,
+      createdAt: now,
+    };
+  }
+
+  async updateTeam(token: string, teamId: string, patch: TeamPatch): Promise<void> {
+    const existing = queryOne(this.db, 'SELECT * FROM teams WHERE id = ?', [teamId]);
+    if (!existing) throw new Error('Escuderia não encontrada.');
+    this.assertCanManage(token, String(existing.championship_id));
+
+    const name =
+      patch.name !== undefined ? patch.name.trim().toUpperCase() : String(existing.name);
+    const accentColor = patch.accentColor ?? String(existing.accent_color);
+    const logoUrl =
+      patch.logoUrl !== undefined
+        ? patch.logoUrl
+        : existing.logo_url
+        ? String(existing.logo_url)
+        : null;
+
+    this.db.run('UPDATE teams SET name = ?, accent_color = ?, logo_url = ? WHERE id = ?', [
+      name,
+      accentColor,
+      logoUrl,
+      teamId,
+    ]);
+    await this.persist();
+  }
+
+  async deleteTeam(token: string, teamId: string): Promise<void> {
+    const existing = queryOne(this.db, 'SELECT championship_id FROM teams WHERE id = ?', [teamId]);
+    if (!existing) return;
+    this.assertCanManage(token, String(existing.championship_id));
+    this.db.run('UPDATE drivers SET team_id = NULL WHERE team_id = ?', [teamId]);
+    this.db.run('DELETE FROM teams WHERE id = ?', [teamId]);
+    await this.persist();
+  }
+
   async listDrivers(championshipId: string, includeInactive = false): Promise<Driver[]> {
     const sql = includeInactive
       ? 'SELECT * FROM drivers WHERE championship_id = ? ORDER BY rowid ASC'
@@ -417,6 +498,9 @@ export class SqliteFormulaRepository implements FormulaRepository {
       championshipId: String(r.championship_id),
       officialName: String(r.official_name),
       accentColor: String(r.accent_color),
+      driverNumber: r.driver_number !== null && r.driver_number !== undefined ? Number(r.driver_number) : null,
+      photoUrl: r.photo_url ? String(r.photo_url) : null,
+      teamId: r.team_id ? String(r.team_id) : null,
       active: Number(r.active) === 1,
       createdAt: String(r.created_at),
     }));
@@ -426,7 +510,8 @@ export class SqliteFormulaRepository implements FormulaRepository {
     token: string,
     championshipId: string,
     officialName: string,
-    accentColor: string
+    accentColor: string,
+    extra?: { driverNumber?: number | null; photoUrl?: string | null; teamId?: string | null }
   ): Promise<Driver> {
     this.assertCanManage(token, championshipId);
     const cleanName = officialName.trim().toUpperCase();
@@ -434,10 +519,14 @@ export class SqliteFormulaRepository implements FormulaRepository {
 
     const id = generateId('drv');
     const now = new Date().toISOString();
+    const driverNumber = extra?.driverNumber ?? null;
+    const photoUrl = extra?.photoUrl ?? null;
+    const teamId = extra?.teamId ?? null;
+
     this.db.run(
-      `INSERT INTO drivers (id, championship_id, official_name, accent_color, active, created_at)
-       VALUES (?, ?, ?, ?, 1, ?)`,
-      [id, championshipId, cleanName, accentColor, now]
+      `INSERT INTO drivers (id, championship_id, official_name, accent_color, driver_number, photo_url, team_id, active, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+      [id, championshipId, cleanName, accentColor, driverNumber, photoUrl, teamId, now]
     );
     await this.persist();
     return {
@@ -445,16 +534,15 @@ export class SqliteFormulaRepository implements FormulaRepository {
       championshipId,
       officialName: cleanName,
       accentColor,
+      driverNumber,
+      photoUrl,
+      teamId,
       active: true,
       createdAt: now,
     };
   }
 
-  async updateDriver(
-    token: string,
-    driverId: string,
-    patch: { officialName?: string; accentColor?: string; active?: boolean }
-  ): Promise<void> {
+  async updateDriver(token: string, driverId: string, patch: DriverPatch): Promise<void> {
     const existing = queryOne(this.db, 'SELECT * FROM drivers WHERE id = ?', [driverId]);
     if (!existing) throw new Error('Piloto não encontrado.');
     this.assertCanManage(token, String(existing.championship_id));
@@ -464,11 +552,31 @@ export class SqliteFormulaRepository implements FormulaRepository {
         ? patch.officialName.trim().toUpperCase()
         : String(existing.official_name);
     const accentColor = patch.accentColor ?? String(existing.accent_color);
+    const driverNumber =
+      patch.driverNumber !== undefined
+        ? patch.driverNumber
+        : existing.driver_number !== null && existing.driver_number !== undefined
+        ? Number(existing.driver_number)
+        : null;
+    const photoUrl =
+      patch.photoUrl !== undefined
+        ? patch.photoUrl
+        : existing.photo_url
+        ? String(existing.photo_url)
+        : null;
+    const teamId =
+      patch.teamId !== undefined
+        ? patch.teamId
+        : existing.team_id
+        ? String(existing.team_id)
+        : null;
     const active = patch.active !== undefined ? (patch.active ? 1 : 0) : Number(existing.active);
 
     this.db.run(
-      'UPDATE drivers SET official_name = ?, accent_color = ?, active = ? WHERE id = ?',
-      [officialName, accentColor, active, driverId]
+      `UPDATE drivers
+       SET official_name = ?, accent_color = ?, driver_number = ?, photo_url = ?, team_id = ?, active = ?
+       WHERE id = ?`,
+      [officialName, accentColor, driverNumber, photoUrl, teamId, active, driverId]
     );
     await this.persist();
   }
@@ -859,6 +967,149 @@ export class SqliteFormulaRepository implements FormulaRepository {
     if (Number(remaining?.cnt ?? 0) === 0) {
       this.db.run("UPDATE stages SET status = 'scheduled' WHERE id = ?", [String(sess.stage_id)]);
     }
+    await this.persist();
+  }
+
+  async getFanStats(championshipId: string, voterKey: string): Promise<FanStats[]> {
+    const drivers = await this.listDrivers(championshipId, false);
+    const voteRows = queryAll(
+      this.db,
+      'SELECT driver_id, voter_key, reaction FROM fan_votes WHERE championship_id = ?',
+      [championshipId]
+    );
+
+    const map = new Map<string, FanStats>();
+    for (const d of drivers) {
+      map.set(d.id, {
+        driverId: d.id,
+        likes: 0,
+        favorites: 0,
+        viewerLiked: false,
+        viewerFavorited: false,
+      });
+    }
+
+    for (const v of voteRows) {
+      const entry = map.get(String(v.driver_id));
+      if (!entry) continue;
+      if (v.reaction === 'like') {
+        entry.likes += 1;
+        if (String(v.voter_key) === voterKey) entry.viewerLiked = true;
+      } else if (v.reaction === 'favorite') {
+        entry.favorites += 1;
+        if (String(v.voter_key) === voterKey) entry.viewerFavorited = true;
+      }
+    }
+    return Array.from(map.values());
+  }
+
+  async toggleFanVote(
+    championshipId: string,
+    driverId: string,
+    voterKey: string,
+    reaction: FanReaction
+  ): Promise<boolean> {
+    const existing = queryOne(
+      this.db,
+      'SELECT id FROM fan_votes WHERE driver_id = ? AND voter_key = ? AND reaction = ?',
+      [driverId, voterKey, reaction]
+    );
+    if (existing) {
+      this.db.run('DELETE FROM fan_votes WHERE id = ?', [String(existing.id)]);
+      await this.persist();
+      return false;
+    }
+    this.db.run(
+      `INSERT INTO fan_votes (id, championship_id, driver_id, voter_key, reaction, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [generateId('fv'), championshipId, driverId, voterKey, reaction, new Date().toISOString()]
+    );
+    await this.persist();
+    return true;
+  }
+
+  async listFanComments(championshipId: string, driverId?: string): Promise<FanComment[]> {
+    const rows = driverId
+      ? queryAll(
+          this.db,
+          'SELECT * FROM fan_comments WHERE championship_id = ? AND driver_id = ? ORDER BY created_at DESC',
+          [championshipId, driverId]
+        )
+      : queryAll(
+          this.db,
+          'SELECT * FROM fan_comments WHERE championship_id = ? ORDER BY created_at DESC',
+          [championshipId]
+        );
+    return rows.map((r) => ({
+      id: String(r.id),
+      championshipId: String(r.championship_id),
+      driverId: String(r.driver_id),
+      displayName: String(r.display_name),
+      body: String(r.body),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async submitFanComment(
+    championshipId: string,
+    driverId: string,
+    voterKey: string,
+    displayName: string,
+    body: string
+  ): Promise<FanComment> {
+    const cleanName = displayName.replace(/\s+/g, ' ').trim();
+    const cleanBody = body.trim();
+    if (cleanName.length < 2 || cleanName.length > 60) {
+      throw new Error('Informe seu nome ou apelido (entre 2 e 60 caracteres).');
+    }
+    if (cleanBody.length < 3 || cleanBody.length > 400) {
+      throw new Error('O comentário deve ter entre 3 e 400 caracteres.');
+    }
+
+    const rate = queryOne(
+      this.db,
+      'SELECT last_comment_at FROM fan_comment_rate_limits WHERE voter_key = ?',
+      [voterKey]
+    );
+    const now = Date.now();
+    if (rate?.last_comment_at) {
+      const diffMs = now - new Date(String(rate.last_comment_at)).getTime();
+      if (diffMs < 30_000) {
+        const waitSec = Math.ceil((30_000 - diffMs) / 1000);
+        throw new Error(`Aguarde ${waitSec}s antes de enviar outro comentário.`);
+      }
+    }
+
+    const nowIso = new Date(now).toISOString();
+    const id = generateId('fc');
+    this.db.run(
+      `INSERT INTO fan_comment_rate_limits (voter_key, last_comment_at) VALUES (?, ?)
+       ON CONFLICT(voter_key) DO UPDATE SET last_comment_at = excluded.last_comment_at`,
+      [voterKey, nowIso]
+    );
+    this.db.run(
+      `INSERT INTO fan_comments (id, championship_id, driver_id, display_name, body, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [id, championshipId, driverId, cleanName, cleanBody, nowIso]
+    );
+    await this.persist();
+    return {
+      id,
+      championshipId,
+      driverId,
+      displayName: cleanName,
+      body: cleanBody,
+      createdAt: nowIso,
+    };
+  }
+
+  async deleteFanComment(token: string, commentId: string): Promise<void> {
+    const row = queryOne(this.db, 'SELECT championship_id FROM fan_comments WHERE id = ?', [
+      commentId,
+    ]);
+    if (!row) return;
+    this.assertCanManage(token, String(row.championship_id));
+    this.db.run('DELETE FROM fan_comments WHERE id = ?', [commentId]);
     await this.persist();
   }
 

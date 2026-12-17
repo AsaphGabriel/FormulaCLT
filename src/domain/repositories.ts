@@ -3,6 +3,9 @@ import type {
   DataBackendMode,
   Driver,
   DriverAlias,
+  FanComment,
+  FanReaction,
+  FanStats,
   ManagerProfile,
   ManagerSession,
   ParsedLapTimePdf,
@@ -10,6 +13,7 @@ import type {
   Session,
   SessionResult,
   Stage,
+  Team,
 } from './types';
 
 export interface ImportSessionInput {
@@ -39,6 +43,21 @@ export interface UpdateManagerInput {
   championshipIds?: string[];
 }
 
+export interface DriverPatch {
+  officialName?: string;
+  accentColor?: string;
+  driverNumber?: number | null;
+  photoUrl?: string | null;
+  teamId?: string | null;
+  active?: boolean;
+}
+
+export interface TeamPatch {
+  name?: string;
+  accentColor?: string;
+  logoUrl?: string | null;
+}
+
 export interface FormulaRepository {
   readonly backendMode: DataBackendMode;
 
@@ -59,25 +78,34 @@ export interface FormulaRepository {
   listChampionshipsByCodes(codes: string[]): Promise<Championship[]>;
   findChampionshipByCode(code: string): Promise<Championship | null>;
 
-  // Dados por campeonato
+  // Etapas
   listStages(championshipId: string): Promise<Stage[]>;
   updateStage(
     token: string,
     stageId: string,
     patch: { status?: Stage['status']; scheduledDate?: string | null }
   ): Promise<void>;
+
+  // Escuderias / Equipes (A03)
+  listTeams(championshipId: string): Promise<Team[]>;
+  createTeam(
+    token: string,
+    championshipId: string,
+    input: { name: string; accentColor: string; logoUrl?: string | null }
+  ): Promise<Team>;
+  updateTeam(token: string, teamId: string, patch: TeamPatch): Promise<void>;
+  deleteTeam(token: string, teamId: string): Promise<void>;
+
+  // Pilotos & Aliases
   listDrivers(championshipId: string, includeInactive?: boolean): Promise<Driver[]>;
   createDriver(
     token: string,
     championshipId: string,
     officialName: string,
-    accentColor: string
+    accentColor: string,
+    extra?: { driverNumber?: number | null; photoUrl?: string | null; teamId?: string | null }
   ): Promise<Driver>;
-  updateDriver(
-    token: string,
-    driverId: string,
-    patch: { officialName?: string; accentColor?: string; active?: boolean }
-  ): Promise<void>;
+  updateDriver(token: string, driverId: string, patch: DriverPatch): Promise<void>;
   deleteDriver(token: string, driverId: string): Promise<void>;
 
   listAliases(championshipId: string): Promise<DriverAlias[]>;
@@ -89,6 +117,7 @@ export interface FormulaRepository {
   ): Promise<DriverAlias>;
   deleteAlias(token: string, aliasId: string): Promise<void>;
 
+  // Sessoes & Resultados PDF
   listSessions(championshipId: string, stageId?: string): Promise<Session[]>;
   getSessionResults(sessionId: string): Promise<SessionResult[]>;
   listAllResults(championshipId: string): Promise<SessionResult[]>;
@@ -102,7 +131,25 @@ export interface FormulaRepository {
   ): Promise<void>;
   deleteSession(token: string, sessionId: string): Promise<void>;
 
-  // Exportacao / backup (SQLite local opcional)
+  // Torcida / Engajamento (A04)
+  getFanStats(championshipId: string, voterKey: string): Promise<FanStats[]>;
+  toggleFanVote(
+    championshipId: string,
+    driverId: string,
+    voterKey: string,
+    reaction: FanReaction
+  ): Promise<boolean>;
+  listFanComments(championshipId: string, driverId?: string): Promise<FanComment[]>;
+  submitFanComment(
+    championshipId: string,
+    driverId: string,
+    voterKey: string,
+    displayName: string,
+    body: string
+  ): Promise<FanComment>;
+  deleteFanComment(token: string, commentId: string): Promise<void>;
+
+  // Exportacao / backup
   exportJsonSnapshot(championshipId: string): Promise<string>;
   exportSqliteBytes?(): Promise<Uint8Array>;
   importSqliteBytes?(bytes: Uint8Array): Promise<void>;

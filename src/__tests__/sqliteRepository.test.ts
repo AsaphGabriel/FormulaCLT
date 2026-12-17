@@ -154,4 +154,63 @@ describe('SqliteFormulaRepository v2 (Multi-Campeonato, Gerenciadores e Watchlis
       })
     ).rejects.toThrow(/já foi importado/i);
   });
+
+  it('gerencia escuderias, fotos/numero do piloto e aba Torcida (votos, comentarios, cooldown e moderacao)', async () => {
+    const repo = await SqliteFormulaRepository.create({ storage: new MemoryBinaryStorage() });
+    const rawDb = repo.getRawDatabaseForTests();
+    const { hashPassword } = await import('../domain/security');
+    rawDb.run('UPDATE managers SET password_hash = ? WHERE username = ?', [
+      await hashPassword('master123'),
+      'asaph',
+    ]);
+    const master = await repo.loginManager('asaph', 'master123');
+
+    // A03: criar escuderia e vincular piloto com numero e foto
+    const team = await repo.createTeam(master.token, CHAMPIONSHIP_ID, {
+      name: 'Scuderia CLT',
+      accentColor: '#E10600',
+    });
+    expect(team.name).toBe('SCUDERIA CLT');
+
+    await repo.updateDriver(master.token, 'drv_08', {
+      driverNumber: 27,
+      teamId: team.id,
+      photoUrl: 'data:image/webp;base64,demo',
+    });
+    const drvs = await repo.listDrivers(CHAMPIONSHIP_ID);
+    const asaph = drvs.find((d) => d.id === 'drv_08');
+    expect(asaph?.driverNumber).toBe(27);
+    expect(asaph?.teamId).toBe(team.id);
+    expect(asaph?.photoUrl).toBe('data:image/webp;base64,demo');
+
+    // A04: curtir, favoritar, comentar e validar cooldown de 30s + moderacao
+    const liked = await repo.toggleFanVote(CHAMPIONSHIP_ID, 'drv_08', 'voter-1', 'like');
+    expect(liked).toBe(true);
+    const faved = await repo.toggleFanVote(CHAMPIONSHIP_ID, 'drv_08', 'voter-1', 'favorite');
+    expect(faved).toBe(true);
+
+    const stats = await repo.getFanStats(CHAMPIONSHIP_ID, 'voter-1');
+    const sAsaph = stats.find((s) => s.driverId === 'drv_08');
+    expect(sAsaph?.likes).toBe(1);
+    expect(sAsaph?.favorites).toBe(1);
+    expect(sAsaph?.viewerLiked).toBe(true);
+
+    const comment = await repo.submitFanComment(
+      CHAMPIONSHIP_ID,
+      'drv_08',
+      'voter-1',
+      'Bolelli',
+      'Bora acelerar nessa temporada!'
+    );
+    expect(comment.displayName).toBe('Bolelli');
+
+    // Cooldown 30s deve bloquear segundo comentario imediato
+    await expect(
+      repo.submitFanComment(CHAMPIONSHIP_ID, 'drv_08', 'voter-1', 'Bolelli', 'Spam imediato')
+    ).rejects.toThrow(/Aguarde/i);
+
+    // Moderacao por gerenciador remove o comentario
+    await repo.deleteFanComment(master.token, comment.id);
+    expect(await repo.listFanComments(CHAMPIONSHIP_ID)).toHaveLength(0);
+  });
 });

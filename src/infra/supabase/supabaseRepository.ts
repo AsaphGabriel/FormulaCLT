@@ -3,20 +3,26 @@ import { normalizeName } from '../../domain/matcher';
 import type {
   CreateChampionshipInput,
   CreateManagerInput,
+  DriverPatch,
   FormulaRepository,
   ImportSessionInput,
+  TeamPatch,
   UpdateManagerInput,
 } from '../../domain/repositories';
 import type {
   Championship,
   Driver,
   DriverAlias,
+  FanComment,
+  FanReaction,
+  FanStats,
   ManagerProfile,
   ManagerSession,
   Session,
   SessionResult,
   Stage,
   StageStatus,
+  Team,
 } from '../../domain/types';
 import { normalizeChampionshipCode } from '../../domain/watchlist';
 
@@ -48,7 +54,21 @@ export class SupabaseFormulaRepository implements FormulaRepository {
       championshipId: String(r.championship_id),
       officialName: String(r.official_name),
       accentColor: String(r.accent_color),
+      driverNumber: r.driver_number !== null && r.driver_number !== undefined ? Number(r.driver_number) : null,
+      photoUrl: r.photo_url ? String(r.photo_url) : null,
+      teamId: r.team_id ? String(r.team_id) : null,
       active: Boolean(r.active),
+      createdAt: String(r.created_at),
+    };
+  }
+
+  private mapTeam(r: Record<string, unknown>): Team {
+    return {
+      id: String(r.id),
+      championshipId: String(r.championship_id),
+      name: String(r.name),
+      accentColor: String(r.accent_color),
+      logoUrl: r.logo_url ? String(r.logo_url) : null,
       createdAt: String(r.created_at),
     };
   }
@@ -258,6 +278,59 @@ export class SupabaseFormulaRepository implements FormulaRepository {
     if (error) throw new Error(error.message);
   }
 
+  async listTeams(championshipId: string): Promise<Team[]> {
+    const { data, error } = await this.client
+      .from('teams')
+      .select('*')
+      .eq('championship_id', championshipId)
+      .order('name', { ascending: true });
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((r) => this.mapTeam(r));
+  }
+
+  async createTeam(
+    token: string,
+    championshipId: string,
+    input: { name: string; accentColor: string; logoUrl?: string | null }
+  ): Promise<Team> {
+    const { data, error } = await this.client.rpc('manage_create_team', {
+      p_token: token,
+      p_championship_id: championshipId,
+      p_name: input.name,
+      p_accent_color: input.accentColor,
+      p_logo_url: input.logoUrl ?? null,
+    });
+    if (error) throw new Error(error.message);
+    const created = data as { id: string };
+    return {
+      id: created.id,
+      championshipId,
+      name: input.name.trim().toUpperCase(),
+      accentColor: input.accentColor,
+      logoUrl: input.logoUrl ?? null,
+      createdAt: new Date().toISOString(),
+    };
+  }
+
+  async updateTeam(token: string, teamId: string, patch: TeamPatch): Promise<void> {
+    const { error } = await this.client.rpc('manage_update_team', {
+      p_token: token,
+      p_team_id: teamId,
+      p_name: patch.name ?? null,
+      p_accent_color: patch.accentColor ?? null,
+      p_logo_url: patch.logoUrl === undefined ? '__KEEP__' : patch.logoUrl,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async deleteTeam(token: string, teamId: string): Promise<void> {
+    const { error } = await this.client.rpc('manage_delete_team', {
+      p_token: token,
+      p_team_id: teamId,
+    });
+    if (error) throw new Error(error.message);
+  }
+
   async listDrivers(championshipId: string, includeInactive = false): Promise<Driver[]> {
     let query = this.client
       .from('drivers')
@@ -276,13 +349,17 @@ export class SupabaseFormulaRepository implements FormulaRepository {
     token: string,
     championshipId: string,
     officialName: string,
-    accentColor: string
+    accentColor: string,
+    extra?: { driverNumber?: number | null; photoUrl?: string | null; teamId?: string | null }
   ): Promise<Driver> {
     const { data, error } = await this.client.rpc('manage_create_driver', {
       p_token: token,
       p_championship_id: championshipId,
       p_official_name: officialName,
       p_accent_color: accentColor,
+      p_driver_number: extra?.driverNumber ?? null,
+      p_photo_url: extra?.photoUrl ?? null,
+      p_team_id: extra?.teamId ?? null,
     });
     if (error) throw new Error(error.message);
     const created = data as { id: string };
@@ -291,22 +368,24 @@ export class SupabaseFormulaRepository implements FormulaRepository {
       championshipId,
       officialName: officialName.trim().toUpperCase(),
       accentColor,
+      driverNumber: extra?.driverNumber ?? null,
+      photoUrl: extra?.photoUrl ?? null,
+      teamId: extra?.teamId ?? null,
       active: true,
       createdAt: new Date().toISOString(),
     };
   }
 
-  async updateDriver(
-    token: string,
-    driverId: string,
-    patch: { officialName?: string; accentColor?: string; active?: boolean }
-  ): Promise<void> {
+  async updateDriver(token: string, driverId: string, patch: DriverPatch): Promise<void> {
     const { error } = await this.client.rpc('manage_update_driver', {
       p_token: token,
       p_driver_id: driverId,
       p_official_name: patch.officialName ?? null,
       p_accent_color: patch.accentColor ?? null,
       p_active: patch.active ?? null,
+      p_driver_number: patch.driverNumber === undefined ? -1 : patch.driverNumber,
+      p_photo_url: patch.photoUrl === undefined ? '__KEEP__' : patch.photoUrl,
+      p_team_id: patch.teamId === undefined ? '__KEEP__' : patch.teamId,
     });
     if (error) throw new Error(error.message);
   }
@@ -501,6 +580,92 @@ export class SupabaseFormulaRepository implements FormulaRepository {
     const { error } = await this.client.rpc('manage_delete_session', {
       p_token: token,
       p_session_id: sessionId,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async getFanStats(championshipId: string, voterKey: string): Promise<FanStats[]> {
+    const { data, error } = await this.client.rpc('get_fan_stats', {
+      p_championship_id: championshipId,
+      p_voter_key: voterKey,
+    });
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+      driverId: String(r.driver_id),
+      likes: Number(r.likes ?? 0),
+      favorites: Number(r.favorites ?? 0),
+      viewerLiked: Boolean(r.viewer_liked),
+      viewerFavorited: Boolean(r.viewer_favorited),
+    }));
+  }
+
+  async toggleFanVote(
+    championshipId: string,
+    driverId: string,
+    voterKey: string,
+    reaction: FanReaction
+  ): Promise<boolean> {
+    const { data, error } = await this.client.rpc('toggle_fan_vote', {
+      p_championship_id: championshipId,
+      p_driver_id: driverId,
+      p_voter_key: voterKey,
+      p_reaction: reaction,
+    });
+    if (error) throw new Error(error.message);
+    return Boolean(data);
+  }
+
+  async listFanComments(championshipId: string, driverId?: string): Promise<FanComment[]> {
+    let query = this.client
+      .from('fan_comments')
+      .select('*')
+      .eq('championship_id', championshipId)
+      .order('created_at', { ascending: false });
+    if (driverId) {
+      query = query.eq('driver_id', driverId);
+    }
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((r) => ({
+      id: String(r.id),
+      championshipId: String(r.championship_id),
+      driverId: String(r.driver_id),
+      displayName: String(r.display_name),
+      body: String(r.body),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async submitFanComment(
+    championshipId: string,
+    driverId: string,
+    voterKey: string,
+    displayName: string,
+    body: string
+  ): Promise<FanComment> {
+    const { data, error } = await this.client.rpc('submit_fan_comment', {
+      p_championship_id: championshipId,
+      p_driver_id: driverId,
+      p_voter_key: voterKey,
+      p_display_name: displayName,
+      p_body: body,
+    });
+    if (error) throw new Error(error.message);
+    const r = data as Record<string, unknown>;
+    return {
+      id: String(r.id),
+      championshipId: String(r.championship_id),
+      driverId: String(r.driver_id),
+      displayName: String(r.display_name),
+      body: String(r.body),
+      createdAt: String(r.created_at),
+    };
+  }
+
+  async deleteFanComment(token: string, commentId: string): Promise<void> {
+    const { error } = await this.client.rpc('manage_delete_fan_comment', {
+      p_token: token,
+      p_comment_id: commentId,
     });
     if (error) throw new Error(error.message);
   }

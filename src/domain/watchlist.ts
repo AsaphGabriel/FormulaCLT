@@ -1,7 +1,33 @@
 const WATCHLIST_KEY = 'formulaclt_watchlist_codes_v1';
 const SESSION_TOKEN_KEY = 'formulaclt_manager_token_v1';
+const VOTER_KEY_STORAGE = 'formulaclt_fan_voter_key_v1';
+const FAN_NAME_STORAGE = 'formulaclt_fan_display_name_v1';
 
 export const DEFAULT_CHAMPIONSHIP_CODE = 'FCLT27';
+
+export function getOrCreateVoterKey(): string {
+  if (typeof localStorage === 'undefined') {
+    return '00000000-0000-4000-8000-000000000001';
+  }
+  const existing = localStorage.getItem(VOTER_KEY_STORAGE);
+  if (existing && existing.length >= 16) return existing;
+  const generated =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID()
+      : `voter-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+  localStorage.setItem(VOTER_KEY_STORAGE, generated);
+  return generated;
+}
+
+export function loadSavedFanName(): string {
+  if (typeof localStorage === 'undefined') return '';
+  return localStorage.getItem(FAN_NAME_STORAGE) ?? '';
+}
+
+export function saveFanName(name: string): void {
+  if (typeof localStorage === 'undefined') return;
+  localStorage.setItem(FAN_NAME_STORAGE, name.trim());
+}
 
 export function normalizeChampionshipCode(code: string): string {
   return code

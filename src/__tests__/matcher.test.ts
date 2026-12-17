@@ -8,6 +8,9 @@ const DRIVERS: Driver[] = OFFICIAL_DRIVERS_2027.map((d) => ({
   championshipId: CHAMPIONSHIP_ID,
   officialName: d.officialName,
   accentColor: d.accentColor,
+  driverNumber: null,
+  photoUrl: null,
+  teamId: null,
   active: true,
   createdAt: '2026-12-15T00:00:00.000Z',
 }));

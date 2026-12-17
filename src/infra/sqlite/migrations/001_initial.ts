@@ -37,11 +37,24 @@ CREATE TABLE IF NOT EXISTS stages (
   UNIQUE (championship_id, stage_number)
 );
 
+CREATE TABLE IF NOT EXISTS teams (
+  id TEXT PRIMARY KEY,
+  championship_id TEXT NOT NULL REFERENCES championships(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  accent_color TEXT NOT NULL,
+  logo_url TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (championship_id, name)
+);
+
 CREATE TABLE IF NOT EXISTS drivers (
   id TEXT PRIMARY KEY,
   championship_id TEXT NOT NULL REFERENCES championships(id) ON DELETE CASCADE,
   official_name TEXT NOT NULL,
   accent_color TEXT NOT NULL,
+  driver_number INTEGER,
+  photo_url TEXT,
+  team_id TEXT REFERENCES teams(id) ON DELETE SET NULL,
   active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   UNIQUE (championship_id, official_name)
@@ -118,6 +131,33 @@ CREATE TABLE IF NOT EXISTS session_results (
   points_awarded REAL NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS fan_votes (
+  id TEXT PRIMARY KEY,
+  championship_id TEXT NOT NULL REFERENCES championships(id) ON DELETE CASCADE,
+  driver_id TEXT NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,
+  voter_key TEXT NOT NULL,
+  reaction TEXT NOT NULL CHECK (reaction IN ('like', 'favorite')),
+  created_at TEXT NOT NULL,
+  UNIQUE (driver_id, voter_key, reaction)
+);
+
+CREATE TABLE IF NOT EXISTS fan_comments (
+  id TEXT PRIMARY KEY,
+  championship_id TEXT NOT NULL REFERENCES championships(id) ON DELETE CASCADE,
+  driver_id TEXT NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,
+  display_name TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS fan_comment_rate_limits (
+  voter_key TEXT PRIMARY KEY,
+  last_comment_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_teams_champ ON teams(championship_id);
+CREATE INDEX IF NOT EXISTS idx_fan_votes_driver ON fan_votes(driver_id, reaction);
+CREATE INDEX IF NOT EXISTS idx_fan_comments_champ ON fan_comments(championship_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_stages_champ ON stages(championship_id);
 CREATE INDEX IF NOT EXISTS idx_drivers_champ ON drivers(championship_id);
 CREATE INDEX IF NOT EXISTS idx_aliases_champ ON driver_aliases(championship_id);
@@ -128,12 +168,18 @@ CREATE INDEX IF NOT EXISTS idx_results_driver ON session_results(driver_id);
 
 export const MIGRATION_001_DOWN = `
 PRAGMA foreign_keys = OFF;
+DROP INDEX IF EXISTS idx_fan_comments_champ;
+DROP INDEX IF EXISTS idx_fan_votes_driver;
+DROP INDEX IF EXISTS idx_teams_champ;
 DROP INDEX IF EXISTS idx_results_driver;
 DROP INDEX IF EXISTS idx_results_session;
 DROP INDEX IF EXISTS idx_sessions_stage;
 DROP INDEX IF EXISTS idx_aliases_champ;
 DROP INDEX IF EXISTS idx_drivers_champ;
 DROP INDEX IF EXISTS idx_stages_champ;
+DROP TABLE IF EXISTS fan_comment_rate_limits;
+DROP TABLE IF EXISTS fan_comments;
+DROP TABLE IF EXISTS fan_votes;
 DROP TABLE IF EXISTS session_results;
 DROP TABLE IF EXISTS sessions;
 DROP TABLE IF EXISTS manager_sessions;
@@ -141,6 +187,7 @@ DROP TABLE IF EXISTS championship_managers;
 DROP TABLE IF EXISTS managers;
 DROP TABLE IF EXISTS driver_aliases;
 DROP TABLE IF EXISTS drivers;
+DROP TABLE IF EXISTS teams;
 DROP TABLE IF EXISTS stages;
 DROP TABLE IF EXISTS championships;
 DELETE FROM schema_migrations WHERE version = '002_multichamp_managers';
@@ -184,6 +231,24 @@ export const OFFICIAL_MONTHS_2027: ReadonlyArray<string> = [
 
 export function applyMigration001AndSeed(db: Database): void {
   db.exec(MIGRATION_001_UP);
+
+  // Migracao aditiva segura para bancos v2 ja existentes no navegador (adiciona colunas em drivers)
+  const colStmt = db.prepare('PRAGMA table_info(drivers)');
+  const existingCols = new Set<string>();
+  while (colStmt.step()) {
+    const info = colStmt.getAsObject();
+    if (info.name) existingCols.add(String(info.name));
+  }
+  colStmt.free();
+  if (!existingCols.has('driver_number')) {
+    db.exec('ALTER TABLE drivers ADD COLUMN driver_number INTEGER;');
+  }
+  if (!existingCols.has('photo_url')) {
+    db.exec('ALTER TABLE drivers ADD COLUMN photo_url TEXT;');
+  }
+  if (!existingCols.has('team_id')) {
+    db.exec('ALTER TABLE drivers ADD COLUMN team_id TEXT REFERENCES teams(id) ON DELETE SET NULL;');
+  }
 
   const checkStmt = db.prepare('SELECT version FROM schema_migrations WHERE version = ?');
   checkStmt.bind([MIGRATION_001_VERSION]);

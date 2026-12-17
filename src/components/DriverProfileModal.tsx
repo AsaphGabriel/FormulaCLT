@@ -1,10 +1,12 @@
 import React from 'react';
-import { Award, Gauge, Hash, Timer, X, Zap } from 'lucide-react';
-import type { Driver, Session, SessionResult, Stage } from '../domain/types';
+import { Award, Gauge, Hash, Timer, Trophy, X, Zap } from 'lucide-react';
+import { getDriverInitials } from '../domain/imageUtils';
 import { formatMsToLapTime } from '../domain/timeFormat';
+import type { Driver, Session, SessionResult, Stage, Team } from '../domain/types';
 
 interface DriverProfileModalProps {
   driver: Driver | null;
+  team: Team | null;
   stages: Stage[];
   sessions: Session[];
   allResults: SessionResult[];
@@ -13,6 +15,7 @@ interface DriverProfileModalProps {
 
 export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
   driver,
+  team,
   stages,
   sessions,
   allResults,
@@ -43,6 +46,8 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
     .map((h) => h.result.avgSpeedKmh as number);
 
   const bestPos = validPositions.length > 0 ? Math.min(...validPositions) : null;
+  const winsCount = validPositions.filter((p) => p === 1).length;
+  const podiumsCount = validPositions.filter((p) => p >= 1 && p <= 3).length;
   const bestLap = lapTimes.length > 0 ? Math.min(...lapTimes) : null;
   const avgSpeed =
     speeds.length > 0 ? speeds.reduce((acc, v) => acc + v, 0) / speeds.length : null;
@@ -60,17 +65,41 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
         <div className="flex items-start justify-between gap-3 border-b border-f1-border pb-4">
           <div className="flex items-center gap-3">
             <span
-              className="inline-block h-10 w-2 -skew-x-12 rounded-sm shrink-0"
+              className="inline-block h-12 w-2 -skew-x-12 rounded-sm shrink-0"
               style={{ backgroundColor: driver.accentColor }}
             />
+            {driver.photoUrl ? (
+              <img
+                src={driver.photoUrl}
+                alt={driver.officialName}
+                className="h-14 w-14 shrink-0 rounded-full border-2 border-f1-border object-cover"
+              />
+            ) : (
+              <div
+                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 bg-f1-card font-display text-lg font-bold text-white"
+                style={{ borderColor: driver.accentColor }}
+              >
+                {getDriverInitials(driver.officialName)}
+              </div>
+            )}
             <div>
-              <div className="text-xs font-semibold uppercase tracking-widest text-f1-muted">
-                Perfil & Telemetria do Piloto
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-widest text-f1-muted">
+                <span>Perfil & Telemetria</span>
+                {team && (
+                  <span className="rounded bg-f1-card px-2 py-0.5 text-[10px] text-slate-200">
+                    {team.name}
+                  </span>
+                )}
               </div>
               <h2
                 id="driver-profile-title"
                 className="font-display text-3xl font-extrabold italic uppercase text-white"
               >
+                {driver.driverNumber !== null && (
+                  <span className="mr-2 font-mono text-2xl not-italic text-f1-red">
+                    #{driver.driverNumber}
+                  </span>
+                )}
                 {driver.officialName}
               </h2>
             </div>
@@ -87,6 +116,18 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
 
         {/* KPIs */}
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-xl border border-f1-border bg-f1-bg/70 p-3">
+            <div className="flex items-center gap-1.5 text-[11px] uppercase text-f1-muted">
+              <Trophy className="h-3.5 w-3.5 text-f1-red" />
+              Vitórias / Pódios
+            </div>
+            <div className="mt-1 font-display text-2xl font-bold text-white">
+              <span className="text-amber-300">{winsCount}</span>
+              <span className="mx-1 text-base text-f1-muted">/</span>
+              <span>{podiumsCount}</span>
+            </div>
+          </div>
+
           <div className="rounded-xl border border-f1-border bg-f1-bg/70 p-3">
             <div className="flex items-center gap-1.5 text-[11px] uppercase text-f1-muted">
               <Award className="h-3.5 w-3.5 text-f1-red" />

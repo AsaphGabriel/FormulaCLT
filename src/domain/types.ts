@@ -2,6 +2,7 @@ export type StageStatus = 'scheduled' | 'completed' | 'cancelled';
 export type SessionType = 'race' | 'qualifying' | 'heat';
 export type ScoringMode = 'pending' | 'active';
 export type DataBackendMode = 'supabase' | 'sqlite_local';
+export type FanReaction = 'like' | 'favorite';
 
 export interface Championship {
   id: string;
@@ -24,11 +25,23 @@ export interface Stage {
   sessionCount?: number;
 }
 
+export interface Team {
+  id: string;
+  championshipId: string;
+  name: string;
+  accentColor: string;
+  logoUrl: string | null;
+  createdAt: string;
+}
+
 export interface Driver {
   id: string;
   championshipId: string;
   officialName: string;
   accentColor: string;
+  driverNumber: number | null;
+  photoUrl: string | null;
+  teamId: string | null;
   active: boolean;
   createdAt: string;
 }
@@ -149,11 +162,41 @@ export interface ResolvedImportRow {
 
 export interface DriverStanding {
   driver: Driver;
+  team: Team | null;
   rank: number;
   points: number;
   sessionsCount: number;
+  winsCount: number;
+  podiumsCount: number;
   bestPosition: number | null;
   bestLapMs: number | null;
   overallBestLapsCount: number;
   ncCount: number;
+}
+
+export interface TeamStanding {
+  team: Team;
+  rank: number;
+  points: number;
+  winsCount: number;
+  podiumsCount: number;
+  driversCount: number;
+  bestLapMs: number | null;
+}
+
+export interface FanStats {
+  driverId: string;
+  likes: number;
+  favorites: number;
+  viewerLiked: boolean;
+  viewerFavorited: boolean;
+}
+
+export interface FanComment {
+  id: string;
+  championshipId: string;
+  driverId: string;
+  displayName: string;
+  body: string;
+  createdAt: string;
 }

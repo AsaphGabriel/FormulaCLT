@@ -3,6 +3,7 @@ import {
   Calendar,
   FileUp,
   Flag,
+  Heart,
   Lock,
   LogOut,
   ShieldCheck,
@@ -18,15 +19,19 @@ import type {
   Championship,
   Driver,
   DriverAlias,
+  FanComment,
+  FanStats,
   ManagerProfile,
   ParsedLapTimePdf,
   ResolvedImportRow,
   Session,
   SessionResult,
   Stage,
+  Team,
 } from './domain/types';
 import {
   DEFAULT_CHAMPIONSHIP_CODE,
+  getOrCreateVoterKey,
   loadStoredSessionToken,
   loadWatchlistCodes,
   normalizeChampionshipCode,
@@ -45,8 +50,11 @@ const ImportPdfView = lazy(() =>
 const AdminView = lazy(() =>
   import('./pages/AdminView').then((m) => ({ default: m.AdminView }))
 );
+const FansView = lazy(() =>
+  import('./pages/FansView').then((m) => ({ default: m.FansView }))
+);
 
-type TabId = 'standings' | 'stages' | 'import' | 'drivers' | 'admin';
+type TabId = 'standings' | 'stages' | 'drivers' | 'fans' | 'import' | 'admin';
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -76,10 +84,14 @@ export function App() {
 
   // Dados do campeonato ativo
   const [stages, setStages] = useState<Stage[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [aliases, setAliases] = useState<DriverAlias[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [allResults, setAllResults] = useState<SessionResult[]>([]);
+  const [fanStats, setFanStats] = useState<FanStats[]>([]);
+  const [fanComments, setFanComments] = useState<FanComment[]>([]);
+  const voterKey = useMemo(() => getOrCreateVoterKey(), []);
 
   // Sessao de Gerenciador (usuario + senha, sem e-mail)
   const [sessionToken, setSessionToken] = useState<string | null>(() => loadStoredSessionToken());
@@ -106,20 +118,26 @@ export function App() {
 
   const loadChampionshipData = useCallback(
     async (repository: FormulaRepository, champId: string) => {
-      const [stgs, drvs, alis, sess, res] = await Promise.all([
+      const [stgs, tms, drvs, alis, sess, res, fStats, fComments] = await Promise.all([
         repository.listStages(champId),
+        repository.listTeams(champId),
         repository.listDrivers(champId, true),
         repository.listAliases(champId),
         repository.listSessions(champId),
         repository.listAllResults(champId),
+        repository.getFanStats(champId, voterKey),
+        repository.listFanComments(champId),
       ]);
       setStages(stgs);
+      setTeams(tms);
       setDrivers(drvs);
       setAliases(alis);
       setSessions(sess);
       setAllResults(res);
+      setFanStats(fStats);
+      setFanComments(fComments);
     },
-    []
+    [voterKey]
   );
 
   const refreshWatchlist = useCallback(
@@ -188,8 +206,12 @@ export function App() {
   }, []);
 
   const standings = useMemo(
-    () => defaultScoringEngine.computeStandings(drivers, allResults),
-    [drivers, allResults]
+    () => defaultScoringEngine.computeStandings(drivers, allResults, teams),
+    [drivers, allResults, teams]
+  );
+  const teamStandings = useMemo(
+    () => defaultScoringEngine.computeTeamStandings(teams, standings),
+    [teams, standings]
   );
 
   const handleSelectChampionship = async (champId: string) => {
@@ -274,6 +296,7 @@ export function App() {
     { id: 'standings', label: 'Classificação', icon: <Trophy className="h-4 w-4" /> },
     { id: 'stages', label: 'Etapas', icon: <Calendar className="h-4 w-4" /> },
     { id: 'drivers', label: 'Pilotos', icon: <Users className="h-4 w-4" /> },
+    { id: 'fans', label: 'Torcida', icon: <Heart className="h-4 w-4" /> },
     { id: 'import', label: 'Importar PDF', icon: <FileUp className="h-4 w-4" />, managerOnly: true },
     { id: 'admin', label: 'Gestão', icon: <ShieldCheck className="h-4 w-4" />, managerOnly: true },
   ];
@@ -363,6 +386,7 @@ export function App() {
           <StandingsView
             championship={activeChampionship}
             standings={standings}
+            teamStandings={teamStandings}
             stages={stages}
             totalSessions={sessions.length}
             onSelectStage={(stageId) => {
@@ -404,11 +428,12 @@ export function App() {
         {activeTab === 'drivers' && (
           <DriversView
             drivers={drivers}
+            teams={teams}
             aliases={aliases}
             canManage={canManageCurrent}
-            onCreateDriver={async (name, color) => {
+            onCreateDriver={async (name, color, extra) => {
               if (!sessionToken) return;
-              await repo.createDriver(sessionToken, activeChampionship.id, name, color);
+              await repo.createDriver(sessionToken, activeChampionship.id, name, color, extra);
               await loadChampionshipData(repo, activeChampionship.id);
             }}
             onUpdateDriver={async (driverId, patch) => {
@@ -419,6 +444,21 @@ export function App() {
             onDeleteDriver={async (driverId) => {
               if (!sessionToken) return;
               await repo.deleteDriver(sessionToken, driverId);
+              await loadChampionshipData(repo, activeChampionship.id);
+            }}
+            onCreateTeam={async (input) => {
+              if (!sessionToken) return;
+              await repo.createTeam(sessionToken, activeChampionship.id, input);
+              await loadChampionshipData(repo, activeChampionship.id);
+            }}
+            onUpdateTeam={async (teamId, patch) => {
+              if (!sessionToken) return;
+              await repo.updateTeam(sessionToken, teamId, patch);
+              await loadChampionshipData(repo, activeChampionship.id);
+            }}
+            onDeleteTeam={async (teamId) => {
+              if (!sessionToken) return;
+              await repo.deleteTeam(sessionToken, teamId);
               await loadChampionshipData(repo, activeChampionship.id);
             }}
             onAddAlias={async (driverId, rawPdfName) => {
@@ -432,6 +472,46 @@ export function App() {
               await loadChampionshipData(repo, activeChampionship.id);
             }}
           />
+        )}
+
+        {activeTab === 'fans' && (
+          <Suspense
+            fallback={
+              <div className="rounded-2xl border border-f1-border bg-f1-surface p-8 text-center text-xs text-f1-muted">
+                Carregando arquibancada da torcida...
+              </div>
+            }
+          >
+            <FansView
+              drivers={drivers}
+              teams={teams}
+              fanStats={fanStats}
+              comments={fanComments}
+              canModerate={canManageCurrent}
+              onToggleVote={async (driverId, reaction) => {
+                await repo.toggleFanVote(activeChampionship.id, driverId, voterKey, reaction);
+                const updated = await repo.getFanStats(activeChampionship.id, voterKey);
+                setFanStats(updated);
+              }}
+              onSubmitComment={async (driverId, displayName, body) => {
+                await repo.submitFanComment(
+                  activeChampionship.id,
+                  driverId,
+                  voterKey,
+                  displayName,
+                  body
+                );
+                const updated = await repo.listFanComments(activeChampionship.id);
+                setFanComments(updated);
+              }}
+              onDeleteComment={async (commentId) => {
+                if (!sessionToken) return;
+                await repo.deleteFanComment(sessionToken, commentId);
+                const updated = await repo.listFanComments(activeChampionship.id);
+                setFanComments(updated);
+              }}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'import' && manager && sessionToken && (
@@ -556,7 +636,7 @@ export function App() {
         className="fixed bottom-0 left-0 right-0 z-30 border-t border-f1-border bg-f1-surface/95 backdrop-blur-md md:hidden"
         aria-label="Navegação mobile"
       >
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-6">
           {navItems.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -579,6 +659,11 @@ export function App() {
       {/* Modal Perfil do Piloto (M09) */}
       <DriverProfileModal
         driver={profileDriver}
+        team={
+          profileDriver?.teamId
+            ? teams.find((t) => t.id === profileDriver.teamId) ?? null
+            : null
+        }
         stages={stages}
         sessions={sessions}
         allResults={allResults}
