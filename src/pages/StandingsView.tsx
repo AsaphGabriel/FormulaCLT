@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
 import {
-  ArrowRight,
+  ArrowUpRight,
   Calendar,
   CheckCircle2,
   Clock,
   Download,
   Flag,
+  Flame,
+  Gauge,
   Info,
   Shield,
-  Trophy,
   Users,
   Zap,
 } from 'lucide-react';
@@ -29,8 +30,10 @@ interface StandingsViewProps {
   teamStandings: TeamStanding[];
   stages: Stage[];
   totalSessions: number;
+  fanLeader: { driverName: string; totalVotes: number } | null;
   onSelectStage: (stageId: string) => void;
   onSelectDriver: (driver: Driver) => void;
+  onNavigateTab: (tab: 'stages' | 'drivers' | 'fans') => void;
 }
 
 export const StandingsView: React.FC<StandingsViewProps> = ({
@@ -39,150 +42,219 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
   teamStandings,
   stages,
   totalSessions,
+  fanLeader,
   onSelectStage,
   onSelectDriver,
+  onNavigateTab,
 }) => {
   const [boardTab, setBoardTab] = useState<'drivers' | 'constructors'>('drivers');
   const completedStages = stages.filter((s) => s.status === 'completed').length;
   const nextStage = stages.find((s) => s.status === 'scheduled') ?? null;
+  const progressPct = Math.round((completedStages / Math.max(1, championship.totalStages)) * 100);
 
   return (
     <div className="space-y-6">
-      {/* Hero Banner */}
-      <section className="relative overflow-hidden rounded-2xl border border-f1-border bg-gradient-to-br from-f1-surface via-f1-card to-[#1a0d11] p-6 sm:p-8">
+      {/* Hero Banner Dark Motorsport */}
+      <section className="relative overflow-hidden rounded-2xl border border-f1-border bg-gradient-to-br from-f1-surface via-f1-card to-[#1e0b10] p-6 sm:p-8">
         <div className="absolute right-0 top-0 h-1 w-full f1-stripe" />
-        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-          <div>
-            <div className="mb-2 flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-2 rounded-full border border-f1-red/40 bg-f1-red/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest text-f1-red">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-6 -top-8 select-none font-display text-[140px] font-black italic leading-none text-white/[0.03] sm:text-[190px]"
+        >
+          {championship.seasonYear}
+        </div>
+
+        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-2xl">
+            <div className="mb-2.5 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-f1-red/50 bg-f1-red/15 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-f1-red">
                 <Flag className="h-3.5 w-3.5" />
-                Campeonato de Kart · Temporada {championship.seasonYear}
+                Temporada {championship.seasonYear} · Cronometragem LapTime
               </span>
-              <span className="rounded-full border border-f1-border bg-f1-bg/80 px-3 py-1 font-mono text-xs font-semibold text-slate-200">
+              <span className="rounded-full border border-f1-border bg-f1-bg/80 px-3 py-1 font-mono text-[11px] font-semibold text-slate-200">
                 CÓDIGO: {championship.code}
               </span>
             </div>
+
             <h1 className="font-display text-4xl font-extrabold italic uppercase tracking-tight text-white sm:text-5xl">
               {championship.name}
             </h1>
-            <p className="mt-1.5 max-w-2xl text-sm text-f1-muted">
-              Resultados oficiais extraídos exclusivamente dos relatórios PDF do LapTime.
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              {championship.totalStages} etapas, {standings.length} pilotos e {teamStandings.length}{' '}
+              escuderias na pista — <span className="text-white font-medium">sem atalho, sem achismo: só tempo oficial no PDF.</span>
             </p>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-            <div className="rounded-xl border border-f1-border bg-f1-bg/70 px-3.5 py-2.5 text-center">
-              <div className="flex items-center justify-center gap-1 text-xs uppercase text-f1-muted">
-                <Trophy className="h-3.5 w-3.5 text-f1-red" />
-                <span>Etapas</span>
-              </div>
-              <div className="mt-0.5 font-display text-2xl font-bold tabular-nums text-white">
-                {completedStages}/{championship.totalStages}
-              </div>
-            </div>
-            <div className="rounded-xl border border-f1-border bg-f1-bg/70 px-3.5 py-2.5 text-center">
-              <div className="flex items-center justify-center gap-1 text-xs uppercase text-f1-muted">
-                <Users className="h-3.5 w-3.5 text-f1-red" />
-                <span>Pilotos</span>
-              </div>
-              <div className="mt-0.5 font-display text-2xl font-bold tabular-nums text-white">
-                {standings.length}
-              </div>
-            </div>
-            <div className="rounded-xl border border-f1-border bg-f1-bg/70 px-3.5 py-2.5 text-center">
-              <div className="flex items-center justify-center gap-1 text-xs uppercase text-f1-muted">
-                <Calendar className="h-3.5 w-3.5 text-f1-red" />
-                <span>PDFs</span>
-              </div>
-              <div className="mt-0.5 font-display text-2xl font-bold tabular-nums text-white">
-                {totalSessions}
-              </div>
-            </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onNavigateTab('fans')}
+              className="inline-flex items-center gap-2 rounded-xl bg-f1-red px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-lg shadow-f1-red/20 transition hover:bg-f1-redHover"
+            >
+              <Flame className="h-4 w-4" />
+              <span>Abrir Torcida</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadStandingsCardPng(championship, standings, stages)}
+              className="inline-flex items-center gap-2 rounded-xl border border-f1-border bg-f1-bg/80 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-slate-100 transition hover:border-f1-red hover:text-white"
+            >
+              <Download className="h-4 w-4 text-f1-red" />
+              <span>Card WhatsApp</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Barra de progresso da temporada */}
+        <div className="relative mt-6 pt-4 border-t border-f1-border/60">
+          <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider">
+            <span className="text-f1-muted">Progresso da Temporada</span>
+            <span className="font-mono text-slate-200">
+              {completedStages} de {championship.totalStages} etapas ({progressPct}%)
+            </span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-f1-bg">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-f1-red to-rose-400 transition-all duration-500"
+              style={{ width: `${Math.max(4, progressPct)}%` }}
+            />
           </div>
         </div>
       </section>
 
-      {/* A01: Banner Proxima Etapa */}
-      {nextStage && (
-        <div className="flex flex-col gap-3 rounded-2xl border border-f1-red/35 bg-gradient-to-r from-f1-red/12 via-f1-surface to-f1-surface px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-f1-red/20 text-f1-red">
-              <Calendar className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-widest text-f1-red">
-                Próxima Etapa Agendada
-              </div>
-              <div className="font-display text-xl font-bold italic uppercase text-white">
-                {nextStage.name} — {nextStage.monthLabel} {championship.seasonYear}
-              </div>
-              <div className="text-xs text-slate-300">
-                {nextStage.scheduledDate
-                  ? nextStage.scheduledDate
-                  : 'Data e kartódromo a confirmar pela organização.'}
-              </div>
-            </div>
+      {/* 4 Cards KPI Interativos (Clicaveis) */}
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <button
+          type="button"
+          onClick={() => (nextStage ? onSelectStage(nextStage.id) : onNavigateTab('stages'))}
+          className="hud-card group rounded-2xl border border-f1-border bg-f1-surface p-4 text-left"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-f1-muted">
+            <span className="inline-flex items-center gap-1.5">
+              <Calendar className="h-3.5 w-3.5 text-f1-red" />
+              Próxima Largada
+            </span>
+            <ArrowUpRight className="h-4 w-4 text-slate-500 transition group-hover:text-f1-red" />
           </div>
-          <button
-            type="button"
-            onClick={() => onSelectStage(nextStage.id)}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-f1-border bg-f1-card px-4 py-2 text-xs font-semibold uppercase tracking-wider text-white transition hover:border-f1-red"
-          >
-            <span>Ver Etapa</span>
-            <ArrowRight className="h-3.5 w-3.5 text-f1-red" />
-          </button>
-        </div>
-      )}
+          <div className="mt-2 font-display text-2xl font-extrabold italic uppercase text-white">
+            {nextStage ? `${nextStage.name} · ${nextStage.monthLabel}` : 'Temporada Encerrada'}
+          </div>
+          <div className="mt-0.5 truncate text-xs text-f1-muted">
+            {nextStage?.scheduledDate || 'Toque para ver detalhes da etapa'}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('drivers')}
+          className="hud-card group rounded-2xl border border-f1-border bg-f1-surface p-4 text-left"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-f1-muted">
+            <span className="inline-flex items-center gap-1.5">
+              <Users className="h-3.5 w-3.5 text-f1-red" />
+              Grid Oficial
+            </span>
+            <ArrowUpRight className="h-4 w-4 text-slate-500 transition group-hover:text-f1-red" />
+          </div>
+          <div className="mt-2 font-display text-2xl font-extrabold italic uppercase text-white">
+            {standings.length} Pilotos · {teamStandings.length} Equipes
+          </div>
+          <div className="mt-0.5 text-xs text-f1-muted">
+            Ver perfis, escuderias e apelidos do PDF
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('stages')}
+          className="hud-card group rounded-2xl border border-f1-border bg-f1-surface p-4 text-left"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-f1-muted">
+            <span className="inline-flex items-center gap-1.5">
+              <Gauge className="h-3.5 w-3.5 text-f1-red" />
+              Baterias Oficiais
+            </span>
+            <ArrowUpRight className="h-4 w-4 text-slate-500 transition group-hover:text-f1-red" />
+          </div>
+          <div className="mt-2 font-display text-2xl font-extrabold italic uppercase text-white">
+            {totalSessions} PDF{totalSessions === 1 ? '' : 's'} Importado{totalSessions === 1 ? '' : 's'}
+          </div>
+          <div className="mt-0.5 text-xs text-f1-muted">
+            Tempos de volta, NC e melhores voltas
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('fans')}
+          className="hud-card group rounded-2xl border border-f1-border bg-f1-surface p-4 text-left"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-f1-muted">
+            <span className="inline-flex items-center gap-1.5">
+              <Flame className="h-3.5 w-3.5 text-amber-400" />
+              Piloto da Galera
+            </span>
+            <ArrowUpRight className="h-4 w-4 text-slate-500 transition group-hover:text-f1-red" />
+          </div>
+          <div className="mt-2 truncate font-display text-2xl font-extrabold italic uppercase text-white">
+            {fanLeader ? fanLeader.driverName : 'Votação Aberta'}
+          </div>
+          <div className="mt-0.5 text-xs text-f1-muted">
+            {fanLeader
+              ? `${fanLeader.totalVotes} reação(ões) · Vote na Torcida`
+              : 'Curta, favorite e mande recados no mural'}
+          </div>
+        </button>
+      </section>
 
       {/* Aviso transparente sobre pontuacao futura */}
       <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
         <p>
-          <strong className="font-semibold text-amber-100">Pontuação automática em definição:</strong>{' '}
-          vitórias, pódios e melhores voltas já são calculados automaticamente dos PDFs importados;
-          os pontos serão recalculados retroativamente assim que as regras forem oficializadas.
+          <strong className="font-semibold text-amber-100">Regulamento de pontos em definição:</strong>{' '}
+          vitórias, pódios e melhores voltas já são extraídos automaticamente dos PDFs; a pontuação
+          será recalculada retroativamente assim que a tabela oficial for fechada.
         </p>
       </div>
 
-      {/* Grid Principal */}
+      {/* Grid Principal: Tabela Classificacao (8 cols) + Painel Proxima Etapa (4 cols) */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="rounded-2xl border border-f1-border bg-f1-surface lg:col-span-8">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-f1-border px-5 py-4">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setBoardTab('drivers')}
-                className={`rounded-lg px-3 py-1.5 font-display text-base font-bold italic uppercase tracking-wide transition ${
-                  boardTab === 'drivers'
-                    ? 'bg-f1-red text-white'
-                    : 'bg-f1-card text-f1-muted hover:text-white'
-                }`}
-              >
-                Pilotos
-              </button>
-              <button
-                type="button"
-                onClick={() => setBoardTab('constructors')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-display text-base font-bold italic uppercase tracking-wide transition ${
-                  boardTab === 'constructors'
-                    ? 'bg-f1-red text-white'
-                    : 'bg-f1-card text-f1-muted hover:text-white'
-                }`}
-              >
-                <Shield className="h-3.5 w-3.5" />
-                Construtores ({teamStandings.length})
-              </button>
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-widest text-f1-red">
+                Disputa pelo Título
+              </div>
+              <div className="mt-1 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBoardTab('drivers')}
+                  className={`rounded-lg px-3 py-1.5 font-display text-base font-bold italic uppercase tracking-wide transition ${
+                    boardTab === 'drivers'
+                      ? 'bg-f1-red text-white'
+                      : 'bg-f1-card text-f1-muted hover:text-white'
+                  }`}
+                >
+                  Pilotos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBoardTab('constructors')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-display text-base font-bold italic uppercase tracking-wide transition ${
+                    boardTab === 'constructors'
+                      ? 'bg-f1-red text-white'
+                      : 'bg-f1-card text-f1-muted hover:text-white'
+                  }`}
+                >
+                  <Shield className="h-3.5 w-3.5" />
+                  Construtores ({teamStandings.length})
+                </button>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => downloadStandingsCardPng(championship, standings, stages)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-f1-border bg-f1-card px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-f1-red hover:text-white"
-              title="Baixar imagem pronta para WhatsApp"
-            >
-              <Download className="h-3.5 w-3.5 text-f1-red" />
-              <span>Card PNG</span>
-            </button>
+            <span className="rounded-lg border border-f1-border bg-f1-bg px-2.5 py-1 font-mono text-[11px] text-f1-muted">
+              Toque no piloto p/ telemetria
+            </span>
           </div>
 
           {boardTab === 'drivers' ? (
@@ -282,9 +354,6 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
               <p className="mt-2 text-sm font-medium text-slate-300">
                 Nenhuma escuderia cadastrada neste campeonato.
               </p>
-              <p className="mt-1 text-xs text-f1-muted">
-                Um Gerenciador pode criar escuderias e vincular pilotos na aba Pilotos → Escuderias.
-              </p>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -315,7 +384,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
                             <img
                               src={ts.team.logoUrl}
                               alt={ts.team.name}
-                              className="h-9 w-9 shrink-0 rounded-lg border border-f1-border bg-f1-bg object-contain p-0.5"
+                              className="h-9 w-9 shrink-0 rounded-lg border border-f1-border bg-white/95 object-contain p-0.5"
                             />
                           ) : (
                             <div
@@ -352,58 +421,161 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
           )}
         </div>
 
-        {/* Calendario de Etapas */}
-        <aside className="rounded-2xl border border-f1-border bg-f1-surface lg:col-span-4">
-          <div className="flex items-center justify-between border-b border-f1-border px-5 py-4">
-            <h2 className="font-display text-xl font-bold italic uppercase tracking-wide text-white">
-              Calendário de Etapas
-            </h2>
-            <span className="text-xs text-f1-muted">1 por mês</span>
+        {/* Painel Lateral "Proxima Etapa" com Marca D'agua estilo F1 */}
+        <aside className="flex flex-col gap-6 lg:col-span-4">
+          <div className="relative overflow-hidden rounded-2xl border border-f1-border bg-gradient-to-b from-f1-surface to-[#170b0f] p-6">
+            <div className="flex items-start justify-between">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-widest text-f1-red">
+                  Agenda de Corrida
+                </div>
+                <h2 className="font-display text-2xl font-extrabold italic uppercase text-white">
+                  Próxima <span className="text-f1-red">Etapa</span>
+                </h2>
+              </div>
+              <span className="rounded-lg border border-f1-border bg-f1-bg px-2.5 py-1 font-mono text-xs font-bold text-white">
+                {nextStage ? String(nextStage.stageNumber).padStart(2, '0') : '—'} /{' '}
+                {championship.totalStages}
+              </span>
+            </div>
+
+            <div className="relative my-6 flex flex-col items-center rounded-2xl border border-f1-border/70 bg-f1-bg/70 px-5 py-8 text-center">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center select-none font-display text-[128px] font-black italic leading-none text-white/[0.04]"
+              >
+                {nextStage ? String(nextStage.stageNumber).padStart(2, '0') : '12'}
+              </div>
+              <div className="relative flex h-12 w-12 items-center justify-center rounded-2xl bg-f1-red/15 text-f1-red">
+                <Flag className="h-6 w-6" />
+              </div>
+              <span className="relative mt-3 inline-flex items-center gap-1.5 rounded-full bg-f1-red/15 px-3 py-0.5 text-[10px] font-bold uppercase tracking-widest text-f1-red">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-f1-red" />
+                {nextStage ? 'Próxima Corrida' : 'Temporada Concluída'}
+              </span>
+              <div className="relative mt-2 font-display text-2xl font-extrabold italic uppercase text-white">
+                {nextStage ? `${nextStage.name} — ${nextStage.monthLabel}` : 'Fim de Temporada'}
+              </div>
+              <p className="relative mt-1 text-xs text-slate-300">
+                {nextStage?.scheduledDate || 'Data e pista serão anunciadas pela organização.'}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => (nextStage ? onSelectStage(nextStage.id) : onNavigateTab('stages'))}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-f1-border bg-f1-card px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition hover:border-f1-red"
+            >
+              <span>Abrir Agenda & Resultados</span>
+              <ArrowUpRight className="h-4 w-4 text-f1-red" />
+            </button>
           </div>
-          <div className="divide-y divide-f1-border/50 p-2">
-            {stages.map((stage) => {
-              const isDone = stage.status === 'completed';
-              return (
-                <button
-                  key={stage.id}
-                  type="button"
-                  onClick={() => onSelectStage(stage.id)}
-                  className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left transition hover:bg-f1-card"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    {isDone ? (
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                    ) : (
-                      <Clock className="h-4 w-4 shrink-0 text-slate-500" />
-                    )}
-                    <div className="min-w-0">
-                      <div className="font-display text-sm font-bold uppercase tracking-wider text-white">
-                        {stage.name}
-                        <span className="mx-1.5 text-f1-muted">—</span>
-                        <span className="text-slate-300">{stage.monthLabel}</span>
-                      </div>
-                      {stage.scheduledDate && (
-                        <div className="truncate font-mono text-[10px] text-f1-muted">
-                          {stage.scheduledDate}
-                        </div>
-                      )}
-                    </div>
+
+          {/* Mini card de Escuderias */}
+          {teamStandings.length > 0 && (
+            <div className="rounded-2xl border border-f1-border bg-f1-surface p-5">
+              <div className="mb-3 flex items-center justify-between">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-f1-red">
+                    Grid de Construtores
                   </div>
-                  <span
-                    className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] ${
-                      (stage.sessionCount ?? 0) > 0
-                        ? 'bg-emerald-500/15 text-emerald-300'
-                        : 'bg-f1-card text-f1-muted'
-                    }`}
-                  >
-                    {(stage.sessionCount ?? 0) > 0 ? `${stage.sessionCount} PDF` : 'Agendada'}
-                  </span>
+                  <h3 className="font-display text-lg font-bold italic uppercase text-white">
+                    {teamStandings.length} Escuderias Inscritas
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('drivers')}
+                  className="text-xs font-semibold text-f1-red hover:underline"
+                >
+                  Ver todas
                 </button>
-              );
-            })}
-          </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {teamStandings.map((ts) => (
+                  <button
+                    key={ts.team.id}
+                    type="button"
+                    onClick={() => setBoardTab('constructors')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-f1-border bg-f1-bg/70 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition hover:border-f1-red"
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: ts.team.accentColor }}
+                    />
+                    <span>{ts.team.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </aside>
       </div>
+
+      {/* Road to the Title — Mini-Grid Interativo do Calendario */}
+      <section className="rounded-2xl border border-f1-border bg-f1-surface p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-bold uppercase tracking-widest text-f1-red">
+              Road to the Title
+            </div>
+            <h2 className="font-display text-2xl font-extrabold italic uppercase text-white">
+              Calendário <span className="text-f1-red">{championship.seasonYear}</span>
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('stages')}
+            className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-slate-200 transition hover:text-f1-red"
+          >
+            <span>Todas as Etapas</span>
+            <ArrowUpRight className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {stages.map((stage) => {
+            const isNext = nextStage?.id === stage.id;
+            const isDone = stage.status === 'completed';
+            return (
+              <button
+                key={stage.id}
+                type="button"
+                onClick={() => onSelectStage(stage.id)}
+                className={`hud-card flex flex-col justify-between rounded-xl border p-3.5 text-left ${
+                  isNext
+                    ? 'border-f1-red/70 bg-f1-red/10'
+                    : isDone
+                    ? 'border-emerald-500/35 bg-emerald-500/5'
+                    : 'border-f1-border bg-f1-bg/60'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-f1-muted">
+                  <span>ETAPA {String(stage.stageNumber).padStart(2, '0')}</span>
+                  {isNext ? (
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-f1-red" />
+                  ) : isDone ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : (
+                    <Clock className="h-3 w-3 text-slate-600" />
+                  )}
+                </div>
+                <div className="my-2 font-display text-lg font-extrabold italic uppercase text-white">
+                  {stage.monthLabel}
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-f1-muted">
+                  <span className="truncate">
+                    {stage.scheduledDate || (isDone ? 'Concluída' : 'A definir')}
+                  </span>
+                  <span className="font-mono">
+                    {(stage.sessionCount ?? 0) > 0 ? `${stage.sessionCount} PDF` : ''}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 };

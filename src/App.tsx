@@ -214,6 +214,19 @@ export function App() {
     [teams, standings]
   );
 
+  const fanLeader = useMemo(() => {
+    const driverMap = new Map(drivers.map((d) => [d.id, d]));
+    let best: { driverName: string; totalVotes: number } | null = null;
+    for (const s of fanStats) {
+      const total = s.likes + s.favorites;
+      if (total > 0 && (!best || total > best.totalVotes)) {
+        const drv = driverMap.get(s.driverId);
+        if (drv) best = { driverName: drv.officialName, totalVotes: total };
+      }
+    }
+    return best;
+  }, [drivers, fanStats]);
+
   const handleSelectChampionship = async (champId: string) => {
     if (!repo) return;
     setActiveChampionshipId(champId);
@@ -389,11 +402,13 @@ export function App() {
             teamStandings={teamStandings}
             stages={stages}
             totalSessions={sessions.length}
+            fanLeader={fanLeader}
             onSelectStage={(stageId) => {
               setSelectedStageId(stageId);
               setActiveTab('stages');
             }}
             onSelectDriver={(driver) => setProfileDriver(driver)}
+            onNavigateTab={(tab) => setActiveTab(tab)}
           />
         )}
 
