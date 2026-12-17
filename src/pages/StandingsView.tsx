@@ -11,7 +11,7 @@ import {
   Shield,
   Zap,
 } from 'lucide-react';
-import { ChampagneIcon, SteeringWheelIcon } from '../components/MotorsportIcons';
+import { ClapIcon, SteeringWheelIcon } from '../components/MotorsportIcons';
 import { getDriverInitials, sanitizeImageUrl } from '../domain/imageUtils';
 import { formatMsToLapTime } from '../domain/timeFormat';
 import type {
@@ -90,7 +90,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
               onClick={() => onNavigateTab('fans')}
               className="inline-flex items-center gap-2 rounded-xl bg-f1-red px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-lg shadow-f1-red/20 transition hover:bg-f1-redHover"
             >
-              <ChampagneIcon className="h-4 w-4" />
+              <ClapIcon className="h-4 w-4" />
               <span>Abrir Torcida</span>
             </button>
             <button
@@ -190,7 +190,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
         >
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-f1-muted">
             <span className="inline-flex items-center gap-1.5">
-              <ChampagneIcon className="h-3.5 w-3.5 text-amber-400" />
+              <ClapIcon className="h-3.5 w-3.5 text-amber-400" />
               Piloto da Galera
             </span>
             <ArrowUpRight className="h-4 w-4 text-slate-500 transition group-hover:text-f1-red" />

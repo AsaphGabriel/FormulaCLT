@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Heart, MessageSquare, Send, Star, Trash2 } from 'lucide-react';
-import { ChampagneIcon } from '../components/MotorsportIcons';
+import { ClapIcon } from '../components/MotorsportIcons';
 import { getDriverInitials, sanitizeImageUrl } from '../domain/imageUtils';
 import type {
   Driver,
@@ -114,7 +114,7 @@ export const FansView: React.FC<FansViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-f1-red">
-              <ChampagneIcon className="h-4 w-4" />
+              <ClapIcon className="h-4 w-4" />
               Arquibancada & Engajamento
             </div>
             <h2 className="font-display text-3xl font-extrabold italic uppercase text-white">

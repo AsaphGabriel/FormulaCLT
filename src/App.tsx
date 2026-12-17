@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { DriverProfileModal } from './components/DriverProfileModal';
 import { ManagerLoginModal } from './components/ManagerLoginModal';
-import { ChampagneIcon, SteeringWheelIcon } from './components/MotorsportIcons';
+import { ClapIcon, SteeringWheelIcon } from './components/MotorsportIcons';
 import { WatchlistBar } from './components/WatchlistBar';
 import type { FormulaRepository } from './domain/repositories';
 import { defaultScoringEngine } from './domain/scoring';
@@ -309,7 +309,7 @@ export function App() {
     { id: 'standings', label: 'Classificação', mobileLabel: 'Tabela', icon: <Trophy className="h-4 w-4" /> },
     { id: 'stages', label: 'Etapas', mobileLabel: 'Etapas', icon: <Calendar className="h-4 w-4" /> },
     { id: 'drivers', label: 'Pilotos', mobileLabel: 'Pilotos', icon: <SteeringWheelIcon className="h-4 w-4" /> },
-    { id: 'fans', label: 'Torcida', mobileLabel: 'Torcida', icon: <ChampagneIcon className="h-4 w-4" /> },
+    { id: 'fans', label: 'Torcida', mobileLabel: 'Torcida', icon: <ClapIcon className="h-4 w-4" /> },
     { id: 'import', label: 'Importar PDF', mobileLabel: 'PDF', icon: <FileUp className="h-4 w-4" />, managerOnly: true },
     { id: 'admin', label: 'Gestão', mobileLabel: 'Gestão', icon: <ShieldCheck className="h-4 w-4" />, managerOnly: true },
   ];
