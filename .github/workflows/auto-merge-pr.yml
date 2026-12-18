@@ -1,0 +1,156 @@
+name: Auto-Review & Safe Merge PR
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+
+permissions:
+  contents: write
+  pull-requests: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: 'pr-automerge-${{ github.event.pull_request.number }}'
+  cancel-in-progress: true
+
+jobs:
+  ci-and-guard:
+    name: CI & Security Guard
+    runs-on: ubuntu-latest
+    outputs:
+      eligible: ${{ steps.guard.outputs.eligible }}
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Trava 4 — Typecheck, Unit Tests & Build
+        run: |
+          npx tsc --noEmit
+          npx vitest run
+          npm run build
+
+      - name: Travas 1, 2 e 3 — Allowlist de Autor, Path Guard e Varredura Anti-XSS/Secrets
+        id: guard
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          IS_DRAFT: ${{ github.event.pull_request.draft }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          # Trava 1: Apenas autores autorizados, nao-draft e branch interna do repo
+          if [ "$IS_DRAFT" = "true" ]; then
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            echo "reason=PR em modo Draft — aguardando ficar pronto." >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$PR_AUTHOR" != "bolelliph-star" ] && [ "$PR_AUTHOR" != "AsaphGabriel" ]; then
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            echo "reason=Autor ($PR_AUTHOR) fora da lista de auto-merge — requer revisão manual de @AsaphGabriel." >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$HEAD_REPO" != "$BASE_REPO" ]; then
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            echo "reason=PR vindo de fork externo — testes passaram, mas requer merge manual de @AsaphGabriel." >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Trava 2: Path Guard (bloqueia arquivos criticos de infra, SQL, dependencias e seguranca)
+          CHANGED_FILES=$(gh pr view "$PR_NUMBER" --repo "$BASE_REPO" --json files --jq '.files[].path')
+          SENSITIVE=$(echo "$CHANGED_FILES" | grep -E '^(\.github/|supabase/|package(-lock)?\.json$|vite\.config\.ts$|src/domain/security\.ts$|src/infra/supabase/)' || true)
+          if [ -n "$SENSITIVE" ]; then
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            echo "reason=PR altera arquivos sensíveis (infra/SQL/dependências/segurança) — requer revisão manual de @AsaphGabriel." >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Trava 3: Varredura anti-XSS e anti-segredos no codigo TS/TSX alterado
+          TS_FILES=$(echo "$CHANGED_FILES" | grep -E '\.(ts|tsx)$' || true)
+          if [ -n "$TS_FILES" ]; then
+            while IFS= read -r file; do
+              [ -f "$file" ] || continue
+              if grep -nE 'dangerouslySetInnerHTML|\.(innerHTML|outerHTML)\s*=|\beval\s*\(|new\s+Function\s*\(|service_role|sbp_[A-Za-z0-9]{20,}|sb_secret_' "$file"; then
+                echo "eligible=false" >> "$GITHUB_OUTPUT"
+                echo "reason=Padrão inseguro detectado em $file (XSS/eval/segredo) — auto-merge bloqueado." >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            done <<< "$TS_FILES"
+          fi
+
+          echo "eligible=true" >> "$GITHUB_OUTPUT"
+          echo "reason=Todas as 4 travas aprovadas." >> "$GITHUB_OUTPUT"
+
+      - name: Comentar motivo quando auto-merge for segurado
+        if: steps.guard.outputs.eligible != 'true' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REASON: ${{ steps.guard.outputs.reason }}
+        run: |
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "Auto-merge pausado: $REASON"
+
+  auto-merge-and-deploy:
+    name: Auto-Merge & Deploy to GitHub Pages
+    needs: ci-and-guard
+    if: needs.ci-and-guard.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Squash Merge Automático na main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch
+
+      - name: Checkout updated main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build production bundle with Supabase secrets
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: npm run build
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

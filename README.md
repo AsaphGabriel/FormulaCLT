@@ -24,5 +24,6 @@ npx vitest run
 npm run build
 ```
 
-## Deploy Automático (GitHub Pages)
-O workflow `.github/workflows/deploy.yml` executa `tsc --noEmit`, `vitest run` e `npm run build` em todo push/PR na branch `main` e publica `./dist` automaticamente no GitHub Pages.
+## Deploy Automático (GitHub Pages) & Colaboração
+- **Push em `main`:** `.github/workflows/deploy.yml` executa `tsc --noEmit`, `vitest run` e `npm run build` e publica `./dist` automaticamente no GitHub Pages.
+- **Colaboração via PR com Auto-Merge Seguro:** colaboradores autorizados criam uma branch no repositório (ex.: `git checkout -b feat/minha-melhoria`) e abrem PR para `main`. O workflow `.github/workflows/auto-merge-pr.yml` valida typecheck, testes, build, varredura anti-XSS/segredos e Path Guard (travando mudanças em `.github/`, `supabase/`, `package.json`, `vite.config.ts` e `src/domain/security.ts` para revisão manual); passando nas 4 travas, faz merge automático e publica no GitHub Pages.
